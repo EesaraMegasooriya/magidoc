@@ -312,6 +312,216 @@ class MagiDocIntegrationTest {
         call(put("/api/requests/" + createId + "/integration-status"), viewer, "{\"status\":\"INTEGRATED\"}", 403);
     }
 
+    @Test
+    void mergeNeverCollapsesDifferentRequestsThatShareAUrl() throws Exception {
+        String token = register("Sam", "sam-" + UUID.randomUUID().toString().substring(0, 8) + "@example.com");
+        String wsId = call(post("/api/workspaces"), token, "{\"name\":\"Safe\"}", 201).get("id").asText();
+        // Shaped like the CMS file: several different requests share one URL, and two share a name.
+        String file = """
+                {"magidoc":"1.0","name":"CMS","items":[
+                  {"type":"folder","name":"Upload","items":[
+                    {"type":"request","name":"Feature Image","method":"POST","url":"{{baseUrl}}/conf/{{id}}/feature_image/upload",
+                     "headers":[{"id":"row-1","key":"X-Client","value":"web","enabled":true}],
+                     "body":{"mode":"form-data","raw":"","fields":[{"id":"row-2","key":"file","value":"","enabled":true}]},
+                     "examples":[{"id":"ex-1","name":"OK","status":200,"body":"{}","createdAt":"2026-01-01T00:00:00Z"}]},
+                    {"type":"request","name":"Footer Image","method":"POST","url":"{{baseUrl}}/conf/{{id}}/feature_image/upload"},
+                    {"type":"request","name":"Header Image","method":"POST","url":"{{baseUrl}}/conf/{{id}}/feature_image/upload"}]},
+                  {"type":"folder","name":"Participants","items":[
+                    {"type":"request","name":"Create Institute","method":"PATCH","url":"{{baseUrl}}/reg/{{d}}/update"},
+                    {"type":"request","name":"Save Fee","method":"PATCH","url":"{{baseUrl}}/reg/{{d}}/update"}]},
+                  {"type":"folder","name":"Conferences","items":[
+                    {"type":"request","name":"Conference List","method":"GET","url":""},
+                    {"type":"request","name":"Conference List","method":"GET","url":"{{baseUrl}}/conference/list"}]}
+                ]}
+                """;
+        String colId = call(post("/api/workspaces/" + wsId + "/collections/import"), token, file, 201).get("id").asText();
+        JsonNode before = call(get("/api/collections/" + colId), token, null, 200);
+        assertThat(before.get("requests")).hasSize(7);
+
+        // Re-merging the same content changes nothing and leaves no restore point behind — even though a fresh
+        // export gives every header/field/example a new id and timestamp
+        String reExported = file.replace("row-1", "row-9").replace("row-2", "row-8").replace("ex-1", "ex-7")
+                .replace("2026-01-01T00:00:00Z", "2026-11-30T10:00:00Z");
+        JsonNode same = call(post("/api/collections/" + colId + "/merge"), token, "{\"collections\":[" + reExported + "]}", 200);
+        assertThat(same.get("requestsAdded").asInt()).isZero();
+        assertThat(same.get("requestsUpdated").asInt()).isZero();
+        assertThat(same.get("requestsUnchanged").asInt()).isEqualTo(7);
+        assertThat(same.get("restorePointId").isNull()).isTrue();
+        assertThat(call(get("/api/collections/" + colId + "/snapshots"), token, null, 200)).isEmpty();
+        JsonNode after = call(get("/api/collections/" + colId), token, null, 200);
+        assertThat(tree(after)).isEqualTo(tree(before));
+        for (String n : new String[]{"Feature Image", "Footer Image", "Header Image", "Create Institute", "Save Fee"}) {
+            assertThat(idOf(after.get("requests"), n)).isEqualTo(idOf(before.get("requests"), n));
+        }
+
+        // A file that adds a description to one of the shared-URL requests updates exactly that one
+        String edited = file.replace("\"name\":\"Footer Image\",", "\"name\":\"Footer Image\",\"description\":\"Footer art\",");
+        JsonNode upd = call(post("/api/collections/" + colId + "/merge"), token, "{\"collections\":[" + edited + "]}", 200);
+        assertThat(upd.get("requestsUpdated").asInt()).isEqualTo(1);
+        assertThat(upd.get("requestsAdded").asInt()).isZero();
+        String footerId = idOf(before.get("requests"), "Footer Image");
+        assertThat(call(get("/api/requests/" + footerId), token, null, 200).get("description").asText()).isEqualTo("Footer art");
+        assertThat(call(get("/api/requests/" + idOf(before.get("requests"), "Feature Image")), token, null, 200)
+                .get("description").asText()).isEmpty();
+    }
+
+    @Test
+    void mergePreviewAndRestorePointsRollBackExactly() throws Exception {
+        String token = register("Rae", "rae-" + UUID.randomUUID().toString().substring(0, 8) + "@example.com");
+        String wsId = call(post("/api/workspaces"), token, "{\"name\":\"Rollback\"}", 201).get("id").asText();
+        String original = """
+                {"magidoc":"1.0","name":"Shop","items":[
+                  {"type":"folder","name":"Orders","items":[
+                    {"type":"request","name":"List orders","method":"GET","url":"/orders","description":"v1"},
+                    {"type":"request","name":"Cancel order","method":"DELETE","url":"/orders/1"}]}]}
+                """;
+        String colId = call(post("/api/workspaces/" + wsId + "/collections/import"), token, original, 201).get("id").asText();
+        JsonNode v1 = call(get("/api/collections/" + colId), token, null, 200);
+        String listId = idOf(v1.get("requests"), "List orders");
+        String cancelId = idOf(v1.get("requests"), "Cancel order");
+        call(put("/api/requests/" + listId + "/integration-status"), token, "{\"status\":\"INTEGRATED\"}", 200);
+        v1 = call(get("/api/collections/" + colId), token, null, 200);
+
+        String incoming = """
+                {"collections":[{"magidoc":"1.0","name":"Shop v2","items":[
+                  {"type":"folder","name":"Orders","items":[
+                    {"type":"request","name":"List orders","method":"GET","url":"/orders","description":"v2"}]},
+                  {"type":"folder","name":"Refunds","items":[
+                    {"type":"request","name":"Refund","method":"POST","url":"/refunds"}]}]}]}
+                """;
+        // Preview: reports the result but saves nothing
+        JsonNode preview = call(post("/api/collections/" + colId + "/merge").param("dryRun", "true"), token, incoming, 200);
+        assertThat(preview.get("dryRun").asBoolean()).isTrue();
+        assertThat(preview.get("requestsAdded").asInt()).isEqualTo(1);
+        assertThat(preview.get("requestsUpdated").asInt()).isEqualTo(1);
+        assertThat(preview.get("foldersAdded").asInt()).isEqualTo(1);
+        assertThat(tree(call(get("/api/collections/" + colId), token, null, 200))).isEqualTo(tree(v1));
+        assertThat(call(get("/api/collections/" + colId + "/snapshots"), token, null, 200)).isEmpty();
+
+        // Real merge takes a restore point first
+        JsonNode merged = call(post("/api/collections/" + colId + "/merge"), token, incoming, 200);
+        String restorePoint = merged.get("restorePointId").asText();
+        JsonNode v2 = call(get("/api/collections/" + colId), token, null, 200);
+        assertThat(v2.get("requests")).hasSize(3);
+        JsonNode points = call(get("/api/collections/" + colId + "/snapshots"), token, null, 200);
+        assertThat(points).hasSize(1);
+        assertThat(points.get(0).get("label").asText()).isEqualTo("Before merging “Shop v2”");
+        assertThat(points.get(0).get("automatic").asBoolean()).isTrue();
+        assertThat(points.get(0).get("requestCount").asInt()).isEqualTo(2);
+
+        // Later someone deletes a request; then the merge is rolled back
+        call(delete("/api/requests/" + cancelId), token, null, 204);
+        JsonNode restored = call(post("/api/collections/" + colId + "/snapshots/" + restorePoint + "/restore"), token, null, 200);
+        assertThat(restored.get("requestCount").asInt()).isEqualTo(2);
+        JsonNode back = call(get("/api/collections/" + colId), token, null, 200);
+        assertThat(tree(back)).isEqualTo(tree(v1));
+        assertThat(idOf(back.get("requests"), "Cancel order")).isEqualTo(cancelId);        // re-created with its id
+        JsonNode list = call(get("/api/requests/" + listId), token, null, 200);
+        assertThat(list.get("description").asText()).isEqualTo("v1");
+        assertThat(list.get("integrationStatus").asText()).isEqualTo("INTEGRATED");
+        assertThat(back.get("folders")).hasSize(1);                                         // Refunds removed
+
+        // The restore itself can be undone
+        String backupId = restored.get("backupId").asText();
+        call(post("/api/collections/" + colId + "/snapshots/" + backupId + "/restore"), token, null, 200);
+        JsonNode redo = call(get("/api/collections/" + colId), token, null, 200);
+        assertThat(redo.get("requests")).hasSize(2);                                       // v2 minus the deleted one
+        assertThat(call(get("/api/requests/" + listId), token, null, 200).get("description").asText()).isEqualTo("v2");
+
+        // Manual restore points; viewers can list but not restore
+        call(post("/api/collections/" + colId + "/snapshots"), token, "{\"label\":\"Before demo\"}", 201);
+        String code = call(post("/api/workspaces/" + wsId + "/join-code"), token, "{\"role\":\"VIEWER\"}", 200).get("code").asText();
+        String viewer = register("Val", "val-" + UUID.randomUUID().toString().substring(0, 8) + "@example.com");
+        call(post("/api/workspaces/join"), viewer, "{\"code\":\"" + code + "\"}", 200);
+        JsonNode seen = call(get("/api/collections/" + colId + "/snapshots"), viewer, null, 200);
+        assertThat(seen.get(0).get("label").asText()).isEqualTo("Before demo");
+        assertThat(seen.get(0).get("createdByName").asText()).isEqualTo("Rae");
+        call(post("/api/collections/" + colId + "/snapshots/" + restorePoint + "/restore"), viewer, null, 403);
+    }
+
+    @Test
+    void bulkMoveDeleteAndGroupingAreSafeAndUndoable() throws Exception {
+        String token = register("Bo", "bo-" + UUID.randomUUID().toString().substring(0, 8) + "@example.com");
+        String wsId = call(post("/api/workspaces"), token, "{\"name\":\"Bulk\"}", 201).get("id").asText();
+        String file = """
+                {"magidoc":"1.0","name":"API","items":[
+                  {"type":"folder","name":"Auth","items":[
+                    {"type":"request","name":"Login","method":"GET","url":"/login"},
+                    {"type":"request","name":"login","method":"POST","url":"/login"},
+                    {"type":"request","name":"Login ","method":"PATCH","url":"/login"},
+                    {"type":"request","name":"Logout","method":"POST","url":"/logout"}]},
+                  {"type":"folder","name":"Old","items":[
+                    {"type":"folder","name":"Older","items":[{"type":"request","name":"Deep","method":"GET","url":"/deep"}]},
+                    {"type":"request","name":"Legacy","method":"GET","url":"/legacy"}]},
+                  {"type":"request","name":"Ping","method":"GET","url":"/ping"},
+                  {"type":"request","name":"Health","method":"GET","url":"/health"}
+                ]}
+                """;
+        String colId = call(post("/api/workspaces/" + wsId + "/collections/import"), token, file, 201).get("id").asText();
+        JsonNode d = call(get("/api/collections/" + colId), token, null, 200);
+        String auth = folderId(d, "Auth");
+        String old = folderId(d, "Old");
+        String older = folderId(d, "Older");
+
+        // Group same-name requests: Login/login/"Login " → one "Login" folder inside Auth; Logout stays
+        JsonNode grouped = call(post("/api/collections/" + colId + "/group-same-names"), token, null, 200);
+        assertThat(grouped.get("groups").asInt()).isEqualTo(1);
+        assertThat(grouped.get("foldersCreated").asInt()).isEqualTo(1);
+        assertThat(grouped.get("requestsMoved").asInt()).isEqualTo(3);
+        d = call(get("/api/collections/" + colId), token, null, 200);
+        assertThat(tree(d)).startsWith("Auth[Login[Login, login, Login], Logout]");
+        // Running it again changes nothing (they're already in a folder of their name)
+        JsonNode again = call(post("/api/collections/" + colId + "/group-same-names"), token, null, 200);
+        assertThat(again.get("groups").asInt()).isZero();
+        assertThat(again.get("restorePointId").isNull()).isTrue();
+
+        // Move: Ping + Health + the Old folder into Auth; Deep is inside Old so it travels along
+        JsonNode moved = call(post("/api/collections/" + colId + "/bulk-move"), token, "{\"requestIds\":[\"" + idOf(d.get("requests"), "Ping")
+                + "\",\"" + idOf(d.get("requests"), "Health") + "\",\"" + idOf(d.get("requests"), "Deep") + "\"],\"folderIds\":[\"" + old
+                + "\"],\"targetFolderId\":\"" + auth + "\"}", 200);
+        assertThat(moved.get("requests").asInt()).isEqualTo(2);
+        assertThat(moved.get("folders").asInt()).isEqualTo(1);
+        d = call(get("/api/collections/" + colId), token, null, 200);
+        assertThat(tree(d)).isEqualTo("Auth[Login[Login, login, Login], Old[Older[Deep], Legacy], Logout, Ping, Health]");
+
+        // A folder can't go into itself or its own sub-folder; foreign ids are refused; nothing changes
+        call(post("/api/collections/" + colId + "/bulk-move"), token, "{\"folderIds\":[\"" + old + "\"],\"targetFolderId\":\"" + older + "\"}", 400);
+        call(post("/api/collections/" + colId + "/bulk-delete"), token, "{\"requestIds\":[\"" + UUID.randomUUID() + "\"]}", 400);
+        assertThat(tree(call(get("/api/collections/" + colId), token, null, 200))).isEqualTo(tree(d));
+
+        // Delete: the Old folder (with Older/Deep and Legacy inside) plus Ping
+        JsonNode deleted = call(post("/api/collections/" + colId + "/bulk-delete"), token, "{\"requestIds\":[\""
+                + idOf(d.get("requests"), "Ping") + "\",\"" + idOf(d.get("requests"), "Legacy") + "\"],\"folderIds\":[\"" + old + "\"]}", 200);
+        assertThat(deleted.get("requests").asInt()).isEqualTo(3);    // Ping + Deep + Legacy
+        assertThat(deleted.get("folders").asInt()).isEqualTo(2);     // Old + Older
+        assertThat(deleted.get("insideFolders").asInt()).isEqualTo(2);
+        JsonNode afterDelete = call(get("/api/collections/" + colId), token, null, 200);
+        assertThat(tree(afterDelete)).isEqualTo("Auth[Login[Login, login, Login], Logout, Health]");
+
+        // Each change saved a restore point; rolling back the delete brings everything back with the same ids
+        JsonNode points = call(get("/api/collections/" + colId + "/snapshots"), token, null, 200);
+        assertThat(points).hasSize(3);
+        assertThat(points.get(0).get("label").asText()).isEqualTo("Before deleting 2 items");
+        assertThat(points.get(1).get("label").asText()).isEqualTo("Before moving 3 items");
+        assertThat(points.get(2).get("label").asText()).isEqualTo("Before grouping same-name requests");
+        call(post("/api/collections/" + colId + "/snapshots/" + deleted.get("restorePointId").asText() + "/restore"), token, null, 200);
+        JsonNode restored = call(get("/api/collections/" + colId), token, null, 200);
+        assertThat(tree(restored)).isEqualTo(tree(d));
+        assertThat(idOf(restored.get("requests"), "Deep")).isEqualTo(idOf(d.get("requests"), "Deep"));
+
+        // Viewers can't change anything
+        String code = call(post("/api/workspaces/" + wsId + "/join-code"), token, "{\"role\":\"VIEWER\"}", 200).get("code").asText();
+        String viewer = register("Vee", "vee-" + UUID.randomUUID().toString().substring(0, 8) + "@example.com");
+        call(post("/api/workspaces/join"), viewer, "{\"code\":\"" + code + "\"}", 200);
+        call(post("/api/collections/" + colId + "/bulk-delete"), viewer, "{\"folderIds\":[\"" + auth + "\"]}", 403);
+        call(post("/api/collections/" + colId + "/group-same-names"), viewer, null, 403);
+    }
+
+    private static String folderId(JsonNode detail, String name) {
+        for (JsonNode f : detail.get("folders")) if (f.get("name").asText().equals(name)) return f.get("id").asText();
+        throw new AssertionError("no folder " + name);
+    }
+
     private static String statusOf(JsonNode detail, String name) {
         for (JsonNode r : detail.get("requests")) {
             if (r.get("name").asText().equals(name)) {

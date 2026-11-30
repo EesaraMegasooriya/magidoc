@@ -313,7 +313,7 @@ export function RequestEditor({
                     <ul className="space-y-1.5">
                       {request.examples.map((ex) => (
                         <li key={ex.id} className="flex items-center gap-3 rounded-lg bg-panel-2 px-3 py-2 text-sm border border-line">
-                          <span className="font-mono text-xs font-semibold text-success">{ex.status}</span>
+                          <span className="font-mono text-xs font-semibold text-success">{ex.status || '—'}</span>
                           <span className="flex-1 truncate">{ex.name}</span>
                           {!readOnly && (
                             <button

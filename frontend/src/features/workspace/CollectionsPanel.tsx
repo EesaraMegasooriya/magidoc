@@ -5,12 +5,14 @@ import {
   ChevronRight,
   Copy,
   Download,
+  FileChartColumn,
   FilePlus2,
   Folder as FolderIcon,
   FolderOpen,
   FolderPlus,
   FolderTree,
   GitMerge,
+  Group,
   ListFilter,
   MoreHorizontal,
   Pencil,
@@ -21,7 +23,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   exportCollection,
   useCollection,
@@ -46,6 +48,7 @@ import { errorMessage } from '../../lib/api';
 import { toPostman } from '../../lib/interchange';
 import { buildTree, descendantFolderIds, type TreeNode } from '../../lib/tree';
 import { downloadJson, slug } from '../../lib/utils';
+import { downloadPart } from '../../lib/exportSubset';
 import { confirm, prompt } from '../../store/confirm';
 import { useWorkspaceStore, useWsState } from '../../store/workspace';
 import type { CollectionDetail, CollectionSummary } from '../../types';
@@ -54,8 +57,10 @@ import { activatable } from '../../lib/a11y';
 import { useWs } from './context';
 import { ImportModal } from './ImportModal';
 import { useOrganize } from './OrganizeFolders';
-import { StatusIcon, StatusPicker, useStatusMenuItems } from './IntegrationStatus';
-import { INTEGRATION_STATUSES, STATUS_FILTER_LABEL, matchesStatus, type StatusFilter } from '../../lib/integration';
+import { SelectionBar, SelectionContext, useGroupSame, useSelection, useSidebarSelection } from './SidebarSelection';
+import { folderKey, reqKey } from '../../lib/selection';
+import { describeCounts, reportUrl, StatusIcon, StatusPicker, useStatusMenuItems } from './IntegrationStatus';
+import { countByFolder, INTEGRATION_STATUSES, STATUS_FILTER_LABEL, matchesStatus, statusOf, type StatusCounts, type StatusFilter } from '../../lib/integration';
 
 const DND_TYPE = 'application/x-magidoc-item';
 interface DragItem {
@@ -71,6 +76,7 @@ export function CollectionsPanel() {
   const openTab = useWorkspaceStore((s) => s.openTab);
   const [filter, setFilter] = useState('');
   const [status, setStatus] = useState<StatusFilter>('ALL');
+  const selection = useSidebarSelection(canEdit);
   const [importOpen, setImportOpen] = useState(false);
 
   const newCollection = async () => {
@@ -79,6 +85,7 @@ export function CollectionsPanel() {
   };
 
   return (
+    <SelectionContext.Provider value={selection}>
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between px-3 pb-2 pt-3">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-faint">Collections</h2>
@@ -160,10 +167,29 @@ export function CollectionsPanel() {
           collections.map((c) => <CollectionNode key={c.id} summary={c} filter={filter.trim().toLowerCase()} status={status} />)
         )}
       </div>
+      {canEdit && selection.keys.size === 0 && !!collections?.length && (
+        <p className="border-t border-line px-3 py-1.5 text-[11px] text-faint">
+          Tip: <kbd className="font-sans font-semibold">Shift</kbd>-click to select a range, <kbd className="font-sans font-semibold">{isMac ? '⌘' : 'Ctrl'}</kbd>-click to pick items, then move or delete them together.
+        </p>
+      )}
+      <SelectionBar />
       {importOpen && <ImportModal onClose={() => setImportOpen(false)} />}
     </div>
+    </SelectionContext.Provider>
   );
 }
+
+const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+
+/** Shift-clicks would otherwise highlight text across the sidebar. */
+const noTextSelect = (e: React.MouseEvent) => {
+  if (e.shiftKey) e.preventDefault();
+};
+
+const exportMenu = (run: (format: 'magidoc' | 'postman') => void, what: string): MenuItem[] => [
+  { label: `Export ${what} (MagiDoc JSON)`, icon: <Download />, onClick: () => run('magidoc') },
+  { label: `Export ${what} (Postman v2.1)`, icon: <Download />, onClick: () => run('postman') },
+];
 
 function CollectionNode({ summary, filter, status }: { summary: CollectionSummary; filter: string; status: StatusFilter }) {
   const { wsId, canEdit } = useWs();
@@ -181,6 +207,7 @@ function CollectionNode({ summary, filter, status }: { summary: CollectionSummar
   const { drop, dragOver, isOver, onDragLeave } = useDropTarget(summary.id, null, detail);
   const [mergeOpen, setMergeOpen] = useState(false);
   const organize = useOrganize(detail);
+  const groupSame = useGroupSame(summary.id, summary.name);
 
   const addRequest = async (folderId: string | null) => {
     const name = await prompt({ title: 'New request', label: 'Request name', placeholder: 'e.g. List users', confirmText: 'Create' });
@@ -210,6 +237,7 @@ function CollectionNode({ summary, filter, status }: { summary: CollectionSummar
   const items: (MenuItem | 'divider')[] = [
     { label: 'Overview', icon: <Box />, onClick: () => openTab(wsId, { kind: 'collection', id: summary.id, title: summary.name }) },
     { label: 'View docs', icon: <BookOpen />, onClick: () => openTab(wsId, { kind: 'docs', id: summary.id, title: `Docs · ${summary.name}` }) },
+    { label: 'Integration report', icon: <FileChartColumn />, onClick: () => window.open(reportUrl(wsId, summary.id), '_blank', 'noopener') },
     ...(canEdit
       ? ([
           'divider',
@@ -226,12 +254,13 @@ function CollectionNode({ summary, filter, status }: { summary: CollectionSummar
           { label: 'Duplicate', icon: <Copy />, onClick: () => dup.mutate(summary.id) },
           { label: 'Merge JSON into…', icon: <GitMerge />, onClick: () => setMergeOpen(true) },
           { label: 'Organize into folders', icon: <FolderTree />, onClick: () => void organize.run(), disabled: !detail },
+          { label: 'Group same-name requests', icon: <Group />, onClick: () => void groupSame.run() },
           { label: 'Share & publish', icon: <Share2 />, onClick: () => openTab(wsId, { kind: 'collection', id: summary.id, title: summary.name }) },
         ] as (MenuItem | 'divider')[])
       : []),
     'divider',
-    { label: 'Export (MagiDoc)', icon: <Download />, onClick: () => doExport('magidoc') },
-    { label: 'Export (Postman v2.1)', icon: <Download />, onClick: () => doExport('postman') },
+    { label: 'Export collection (MagiDoc JSON)', icon: <Download />, onClick: () => doExport('magidoc') },
+    { label: 'Export collection (Postman v2.1)', icon: <Download />, onClick: () => doExport('postman') },
     ...(canEdit
       ? ([
           'divider',
@@ -248,10 +277,12 @@ function CollectionNode({ summary, filter, status }: { summary: CollectionSummar
       : []),
   ];
 
-  const tree = detail ? buildTree(detail.folders, detail.requests) : [];
+  const tree = useMemo(() => (detail ? buildTree(detail.folders, detail.requests) : []), [detail]);
+  // Folder progress only appears once the team has started marking statuses in this collection.
+  const folderCounts = useMemo(() => (detail?.requests.some((r) => statusOf(r)) ? countByFolder(tree) : null), [detail, tree]);
 
   return (
-    <div>
+    <div data-collection-tree={summary.id}>
       <div
         onDragOver={dragOver}
         onDragLeave={onDragLeave}
@@ -266,6 +297,7 @@ function CollectionNode({ summary, filter, status }: { summary: CollectionSummar
         <span className="text-[10px] text-faint group-hover:hidden">{summary.requestCount}</span>
         <Menu
           align="right"
+          width={240}
           items={items}
           trigger={(openMenu) => (
             <button onClick={openMenu} className="rounded p-0.5 text-muted opacity-0 transition-opacity hover:text-fg group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 cursor-pointer" aria-label="Collection actions">
@@ -288,7 +320,7 @@ function CollectionNode({ summary, filter, status }: { summary: CollectionSummar
               <span className="flex-1">{organize.names.length} items look like “Folder/Name”. Organize into folders</span>
             </button>
           )}
-          {detail && <TreeNodes nodes={tree} detail={detail} filter={filter} status={status} depth={0} onAddRequest={addRequest} onAddFolder={addFolder} />}
+          {detail && <TreeNodes nodes={tree} detail={detail} filter={filter} status={status} counts={folderCounts} depth={0} onAddRequest={addRequest} onAddFolder={addFolder} />}
           {detail && filtering && tree.length > 0 && !tree.some((n) => matchesFilter(n, filter, status)) && (
             <p className="py-1.5 pl-5 text-xs text-faint">No matching requests</p>
           )}
@@ -320,7 +352,7 @@ function matchesFilter(node: TreeNode, filter: string, status: StatusFilter): bo
   return node.children.some((c) => matchesFilter(c, filter, status));
 }
 
-function TreeNodes(props: { nodes: TreeNode[]; detail: CollectionDetail; filter: string; status: StatusFilter; depth: number; onAddRequest: (f: string | null) => void; onAddFolder: (f: string | null) => void }) {
+function TreeNodes(props: { nodes: TreeNode[]; detail: CollectionDetail; filter: string; status: StatusFilter; counts: Map<string, StatusCounts> | null; depth: number; onAddRequest: (f: string | null) => void; onAddFolder: (f: string | null) => void }) {
   return (
     <>
       {/* Non-matching items are hidden, not removed, so folders keep their open/closed state when a filter is cleared. */}
@@ -338,6 +370,9 @@ function FolderNode({ node, ...props }: { node: Extract<TreeNode, { type: 'folde
   const [open, setOpen] = useState(false);
   const expanded = open || !!props.filter || props.status !== 'ALL';
   const del = useDeleteFolder(wsId);
+  const selection = useSelection();
+  const selKey = folderKey(node.folder.id);
+  const selected = selection.isSelected(selKey);
   const update = useUpdateFolder(wsId);
   const move = useMoveFolder(wsId);
   const f = node.folder;
@@ -346,6 +381,7 @@ function FolderNode({ node, ...props }: { node: Extract<TreeNode, { type: 'folde
   const invalidTargets = descendantFolderIds(props.detail.folders, f.id);
   const moveTargets = props.detail.folders.filter((x) => !invalidTargets.has(x.id) && x.id !== f.parentId);
 
+  const exports = exportMenu((format) => downloadPart(props.detail, { folderIds: [f.id] }, f.name, format), 'folder');
   const items: (MenuItem | 'divider')[] = canEdit
     ? [
         { label: 'Add request', icon: <FilePlus2 />, onClick: () => { setOpen(true); props.onAddRequest(f.id); } },
@@ -370,8 +406,10 @@ function FolderNode({ node, ...props }: { node: Extract<TreeNode, { type: 'folde
               del.mutate({ id: f.id, collectionId: f.collectionId });
           },
         },
+        'divider',
+        ...exports,
       ]
-    : [];
+    : exports;
 
   return (
     <div>
@@ -381,24 +419,33 @@ function FolderNode({ node, ...props }: { node: Extract<TreeNode, { type: 'folde
         onDragOver={dragOver}
         onDragLeave={onDragLeave}
         onDrop={drop}
-        onClick={() => setOpen(!open)}
+        data-select-key={selKey}
+        data-selected={selected || undefined}
+        onMouseDown={noTextSelect}
+        onClick={(e) => {
+          if (!selection.handleClick(e, f.collectionId, selKey)) setOpen(!open);
+        }}
         {...activatable(() => setOpen(!open), `Folder ${f.name}`)}
-        className={clsx('group flex h-7 cursor-pointer items-center gap-1 rounded-md pl-1 pr-1 text-[13px] text-muted hover:bg-panel-3 hover:text-fg', isOver && 'bg-accent-soft outline-1 outline-dashed outline-accent')}
+        className={clsx(
+          'group flex h-7 cursor-pointer items-center gap-1 rounded-md pl-1 pr-1 text-[13px] hover:bg-panel-3 hover:text-fg',
+          selected ? 'bg-accent/15 text-fg ring-1 ring-inset ring-accent/40' : 'text-muted',
+          isOver && 'bg-accent-soft outline-1 outline-dashed outline-accent',
+        )}
       >
         <ChevronRight className={clsx('size-3 shrink-0 text-faint transition', expanded && 'rotate-90')} />
         {expanded ? <FolderOpen className="size-3.5 shrink-0 text-warning" /> : <FolderIcon className="size-3.5 shrink-0 text-warning" />}
-        <span className="flex-1 truncate">{f.name}</span>
-        {canEdit && (
-          <Menu
-            align="right"
-            items={items}
-            trigger={(openMenu) => (
-              <button onClick={openMenu} className="rounded p-0.5 text-muted opacity-0 transition-opacity hover:text-fg group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 cursor-pointer" aria-label="Folder actions">
-                <MoreHorizontal className="size-3.5" />
-              </button>
-            )}
-          />
-        )}
+        <span className="flex-1 truncate" title={f.name}>{f.name}</span>
+        {props.counts && <FolderProgress counts={props.counts.get(f.id)} />}
+        <Menu
+          align="right"
+          width={240}
+          items={items}
+          trigger={(openMenu) => (
+            <button onClick={openMenu} className="rounded p-0.5 text-muted opacity-0 transition-opacity hover:text-fg group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 cursor-pointer" aria-label="Folder actions">
+              <MoreHorizontal className="size-3.5" />
+            </button>
+          )}
+        />
       </div>
       {expanded && (
         <div className="ml-3 border-l border-line pl-1">
@@ -410,9 +457,27 @@ function FolderNode({ node, ...props }: { node: Extract<TreeNode, { type: 'folde
   );
 }
 
+/** Compact "integrated / total" for a folder row, with the full breakdown in the tooltip. */
+function FolderProgress({ counts }: { counts: StatusCounts | undefined }) {
+  if (!counts || counts.total === 0) return null;
+  const done = counts.INTEGRATED === counts.total;
+  return (
+    <span
+      className={clsx('shrink-0 rounded px-1 text-[10px] tabular-nums', done ? 'bg-success-soft font-semibold text-success' : 'text-faint')}
+      title={describeCounts(counts)}
+      data-folder-progress
+    >
+      {counts.INTEGRATED}/{counts.total}
+    </span>
+  );
+}
+
 function RequestNode({ node, detail }: { node: Extract<TreeNode, { type: 'request' }>; detail: CollectionDetail }) {
   const { wsId, canEdit } = useWs();
   const r = node.request;
+  const selection = useSelection();
+  const selKey = reqKey(r.id);
+  const selected = selection.isSelected(selKey);
   const { tabs, active } = useWsState(wsId);
   const openTab = useWorkspaceStore((s) => s.openTab);
   const closeTabsWhere = useWorkspaceStore((s) => s.closeTabsWhere);
@@ -429,6 +494,7 @@ function RequestNode({ node, detail }: { node: Extract<TreeNode, { type: 'reques
 
   const items: (MenuItem | 'divider')[] = [
     { label: 'Open', icon: <FilePlus2 />, onClick: open },
+    ...exportMenu((format) => downloadPart(detail, { requestIds: [r.id] }, r.name, format), 'request'),
     ...(canEdit
       ? ([
           'divider',
@@ -466,11 +532,22 @@ function RequestNode({ node, detail }: { node: Extract<TreeNode, { type: 'reques
     <div
       draggable={canEdit}
       onDragStart={(e) => startDrag(e, { kind: 'request', id: r.id, collectionId: r.collectionId })}
-      onClick={open}
+      data-select-key={selKey}
+      data-selected={selected || undefined}
+      onMouseDown={noTextSelect}
+      onClick={(e) => {
+        if (!selection.handleClick(e, r.collectionId, selKey)) open();
+      }}
       {...activatable(open, `${r.method} ${r.name}`)}
       className={clsx(
         'group flex h-7 cursor-pointer items-center gap-2 rounded-md pl-5 pr-1 text-[13px] transition',
-        isActive ? 'bg-accent-soft text-fg' : isOpen ? 'text-fg hover:bg-panel-3' : 'text-muted hover:bg-panel-3 hover:text-fg',
+        selected
+          ? 'bg-accent/15 text-fg ring-1 ring-inset ring-accent/40'
+          : isActive
+            ? 'bg-accent-soft text-fg'
+            : isOpen
+              ? 'text-fg hover:bg-panel-3'
+              : 'text-muted hover:bg-panel-3 hover:text-fg',
       )}
     >
       <MethodText method={draftMethod ?? r.method} className="w-8 shrink-0" />
@@ -478,6 +555,7 @@ function RequestNode({ node, detail }: { node: Extract<TreeNode, { type: 'reques
       <StatusPicker request={r} canEdit={canEdit} variant="icon" />
       <Menu
         align="right"
+        width={240}
         items={items}
         trigger={(openMenu) => (
           <button onClick={openMenu} className="rounded p-0.5 text-muted opacity-0 transition-opacity hover:text-fg group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 cursor-pointer" aria-label="Request actions">

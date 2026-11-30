@@ -1,4 +1,5 @@
 import type { ApiRequest, IntegrationStatus } from '../types';
+import type { TreeNode } from './tree';
 
 /** Workflow order: what the team does first → last. */
 export const INTEGRATION_STATUSES: IntegrationStatus[] = ['NOT_STARTED', 'IN_PROGRESS', 'INTEGRATED'];
@@ -52,4 +53,32 @@ export function countStatuses(requests: Pick<ApiRequest, 'integrationStatus'>[])
 /** Whole-number percentage of requests that are integrated (0 for an empty collection). */
 export function integratedPercent(c: StatusCounts): number {
   return c.total === 0 ? 0 : Math.round((c.INTEGRATED / c.total) * 100);
+}
+
+/**
+ * Status counts for every folder, including requests in its sub-folders (one pass over the tree).
+ * The map is keyed by folder id.
+ */
+export function countByFolder(nodes: TreeNode[]): Map<string, StatusCounts> {
+  const out = new Map<string, StatusCounts>();
+  const walk = (list: TreeNode[]): StatusCounts => {
+    const c = countStatuses([]);
+    for (const n of list) {
+      if (n.type === 'request') {
+        c[statusOf(n.request) ?? 'UNMARKED']++;
+        c.total++;
+      } else {
+        const sub = walk(n.children);
+        out.set(n.folder.id, sub);
+        c.NOT_STARTED += sub.NOT_STARTED;
+        c.IN_PROGRESS += sub.IN_PROGRESS;
+        c.INTEGRATED += sub.INTEGRATED;
+        c.UNMARKED += sub.UNMARKED;
+        c.total += sub.total;
+      }
+    }
+    return c;
+  };
+  walk(nodes);
+  return out;
 }

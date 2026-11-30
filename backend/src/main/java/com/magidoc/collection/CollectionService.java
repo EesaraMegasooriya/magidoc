@@ -25,10 +25,12 @@ import com.magidoc.workspace.WorkspaceRole;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -50,6 +52,7 @@ public class CollectionService {
     private final CollectionMapper mapper;
     private final JsonSupport json;
     private final ActivityService activity;
+    private final CollectionSnapshotService snapshots;
 
     // ---------- Access helpers (shared with other services) ----------
 
@@ -222,6 +225,7 @@ public class CollectionService {
     private static final class MergeStats {
         int requestsAdded;
         int requestsUpdated;
+        int requestsUnchanged;
         int foldersAdded;
     }
 
@@ -241,23 +245,53 @@ public class CollectionService {
             mergeOne(c, other, stats);
         }
         collections.saveAndFlush(c);
-        return new MergeResult(mapper.toDto(c), stats.requestsAdded, stats.requestsUpdated, stats.foldersAdded);
+        return new MergeResult(mapper.toDto(c), stats.requestsAdded, stats.requestsUpdated, stats.requestsUnchanged,
+                stats.foldersAdded, false, null);
     }
 
     /**
      * Merges collections into an existing one, preserving ids of matched items (open tabs, history and
-     * share links keep working). Folders match by name within the same parent; requests match by
-     * method + URL (ignoring query string), falling back to method + name in the same folder.
-     * Incoming request content wins; existing collection variable values are kept and new keys added.
+     * share links keep working). Folders match by name within the same parent; requests are paired by
+     * {@link #matchAndApply}. Incoming request content wins; existing collection variable values are kept and
+     * new keys added. A restore point is saved first. With dryRun the merge runs, reports, and is rolled back.
      */
     @Transactional
-    public MergeResult merge(UUID collectionId, MergeRequest req) {
+    public MergeResult merge(UUID collectionId, MergeRequest req, boolean dryRun) {
         ApiCollection c = loadWithAccess(collectionId, WorkspaceRole.EDITOR);
+        String before = collectionSignature(c);
+        CollectionSnapshot restorePoint = dryRun ? null
+                : snapshots.capture(c, "Before merging “" + mergeSourceName(req) + "”", true);
         MergeStats stats = new MergeStats();
         for (ExportCollection in : req.collections()) mergeOne(c, in, stats);
         collections.saveAndFlush(c);
+        boolean changed = stats.requestsAdded + stats.requestsUpdated + stats.foldersAdded > 0
+                || !before.equals(collectionSignature(c));
+        MergeResult result = new MergeResult(mapper.toDto(c), stats.requestsAdded, stats.requestsUpdated,
+                stats.requestsUnchanged, stats.foldersAdded, dryRun,
+                changed && restorePoint != null ? restorePoint.getId() : null);
+        if (dryRun) {
+            // Preview: the real merge ran inside this transaction; undo every write.
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+            return result;
+        }
+        if (!changed) {
+            snapshots.discard(restorePoint); // nothing to roll back
+            return result;
+        }
         activity.log(c.getWorkspaceId(), SecurityUtils.currentUserId(), "merged updates into", "collection", c.getName());
-        return new MergeResult(mapper.toDto(c), stats.requestsAdded, stats.requestsUpdated, stats.foldersAdded);
+        return result;
+    }
+
+    private static String collectionSignature(ApiCollection c) {
+        return String.join("\u0001", String.valueOf(c.getName()), String.valueOf(c.getDescription()),
+                String.valueOf(c.getVariables()), String.valueOf(c.getAuth()));
+    }
+
+    private static String mergeSourceName(MergeRequest req) {
+        List<String> names = req.collections().stream().filter(Objects::nonNull).map(ExportCollection::name)
+                .filter(n -> n != null && !n.isBlank()).toList();
+        if (names.isEmpty()) return "imported file";
+        return truncate(names.size() == 1 ? names.get(0) : names.get(0) + " + " + (names.size() - 1) + " more", 150);
     }
 
     private void mergeOne(ApiCollection c, ExportCollection in, MergeStats stats) {
@@ -274,16 +308,31 @@ public class CollectionService {
 
         List<Folder> fs = new ArrayList<>(folders.findByCollectionIdOrderBySortOrderAscCreatedAtAsc(c.getId()));
         List<ApiRequest> rs = new ArrayList<>(requests.findByCollectionIdOrderBySortOrderAscCreatedAtAsc(c.getId()));
-        Map<String, ApiRequest> byEndpoint = new HashMap<>();
-        for (ApiRequest r : rs) {
-            String key = endpointKey(r.getMethod(), r.getUrl());
-            if (key != null) byEndpoint.putIfAbsent(key, r);
-        }
-        mergeItems(c.getId(), null, in.items(), fs, rs, byEndpoint, stats, 0);
+        List<Incoming> pending = new ArrayList<>();
+        collectItems(c.getId(), null, in.items(), fs, pending, stats, 0);
+        matchAndApply(c.getId(), pending, rs, stats);
     }
 
-    private void mergeItems(UUID collectionId, UUID parentId, List<ExportItem> items, List<Folder> fs,
-                            List<ApiRequest> rs, Map<String, ApiRequest> byEndpoint, MergeStats stats, int depth) {
+    /** An incoming request and the folder it belongs in (resolved/created already). */
+    private static final class Incoming {
+        final ExportItem item;
+        final String name;
+        final String method;
+        final UUID folderId;
+        final String key;
+
+        Incoming(ExportItem item, String name, String method, UUID folderId) {
+            this.item = item;
+            this.name = name;
+            this.method = method;
+            this.folderId = folderId;
+            this.key = endpointKey(method, item.url());
+        }
+    }
+
+    /** Walks the incoming tree: folders are matched by name under the same parent (or created); requests are queued. */
+    private void collectItems(UUID collectionId, UUID parentId, List<ExportItem> items, List<Folder> fs,
+                              List<Incoming> pending, MergeStats stats, int depth) {
         if (items == null) return;
         if (depth > MAX_IMPORT_DEPTH) throw ApiException.badRequest("Folders are nested too deeply");
         for (ExportItem item : items) {
@@ -308,52 +357,163 @@ public class CollectionService {
                         && item.description() != null && !item.description().isBlank()) {
                     folder.setDescription(item.description());
                 }
-                mergeItems(collectionId, folder.getId(), item.items(), fs, rs, byEndpoint, stats, depth + 1);
+                collectItems(collectionId, folder.getId(), item.items(), fs, pending, stats, depth + 1);
             } else {
-                String method = RequestService.normalizeMethod(item.method());
-                String key = endpointKey(method, item.url());
-                ApiRequest match = key == null ? null : byEndpoint.get(key);
-                if (match == null) {
-                    match = rs.stream()
-                            .filter(r -> Objects.equals(r.getFolderId(), parentId) && r.getMethod().equals(method)
-                                    && r.getName().equalsIgnoreCase(name))
-                            .findFirst().orElse(null);
-                }
-                if (match != null) {
-                    applyIncoming(match, item, name);
-                    stats.requestsUpdated++;
-                } else {
-                    int order = (int) rs.stream().filter(r -> Objects.equals(r.getFolderId(), parentId)).count();
-                    ApiRequest created = requests.save(newRequest(collectionId, parentId, item, name, order));
-                    rs.add(created);
-                    if (key != null) byEndpoint.putIfAbsent(key, created);
-                    stats.requestsAdded++;
-                }
+                pending.add(new Incoming(item, truncate(name, 200), RequestService.normalizeMethod(item.method()), parentId));
+            }
+        }
+    }
+
+    /**
+     * Pairs incoming requests with existing ones. Each existing request is used at most once, and stronger evidence is
+     * applied to the whole file before weaker evidence is considered:
+     * <ol>
+     *   <li>same folder + method + name + URL</li>
+     *   <li>same folder + method + name (it was edited, e.g. its URL changed)</li>
+     *   <li>same folder + method + URL, only when exactly one existing and one incoming request share it (a rename)</li>
+     *   <li>any folder + method + name + URL, only when exactly one existing request has all three</li>
+     * </ol>
+     * Everything else is added as a new request, so two different requests that happen to share a URL
+     * (e.g. several uploads to the same endpoint) are never merged into one.
+     */
+    private void matchAndApply(UUID collectionId, List<Incoming> pending, List<ApiRequest> rs, MergeStats stats) {
+        Map<Incoming, ApiRequest> matches = new IdentityHashMap<>();
+        Set<UUID> claimed = new HashSet<>();
+
+        // 1 + 2: same folder, same method and name (exact URL first)
+        for (boolean exactUrl : new boolean[]{true, false}) {
+            for (Incoming in : pending) {
+                if (matches.containsKey(in)) continue;
+                rs.stream()
+                        .filter(r -> !claimed.contains(r.getId()) && Objects.equals(r.getFolderId(), in.folderId)
+                                && r.getMethod().equals(in.method) && r.getName().equalsIgnoreCase(in.name)
+                                && (!exactUrl || Objects.equals(in.key, endpointKey(r.getMethod(), r.getUrl()))))
+                        .findFirst()
+                        .ifPresent(r -> {
+                            matches.put(in, r);
+                            claimed.add(r.getId());
+                        });
+            }
+        }
+
+        // 3: same folder + URL, unambiguous on both sides
+        for (Incoming in : pending) {
+            if (matches.containsKey(in) || in.key == null) continue;
+            long incomingSharing = pending.stream()
+                    .filter(o -> !matches.containsKey(o) && Objects.equals(o.folderId, in.folderId) && in.key.equals(o.key))
+                    .count();
+            List<ApiRequest> cands = rs.stream()
+                    .filter(r -> !claimed.contains(r.getId()) && Objects.equals(r.getFolderId(), in.folderId)
+                            && in.key.equals(endpointKey(r.getMethod(), r.getUrl())))
+                    .toList();
+            if (incomingSharing == 1 && cands.size() == 1) {
+                matches.put(in, cands.get(0));
+                claimed.add(cands.get(0).getId());
+            }
+        }
+
+        // 4: moved between folders, identified by method + name + URL together
+        for (Incoming in : pending) {
+            if (matches.containsKey(in) || in.key == null) continue;
+            List<ApiRequest> cands = rs.stream()
+                    .filter(r -> !claimed.contains(r.getId()) && r.getMethod().equals(in.method)
+                            && r.getName().equalsIgnoreCase(in.name) && in.key.equals(endpointKey(r.getMethod(), r.getUrl())))
+                    .toList();
+            if (cands.size() == 1) {
+                matches.put(in, cands.get(0));
+                claimed.add(cands.get(0).getId());
+            }
+        }
+
+        for (Incoming in : pending) {
+            ApiRequest match = matches.get(in);
+            if (match != null) {
+                if (applyIncoming(match, in.item, in.name)) stats.requestsUpdated++;
+                else stats.requestsUnchanged++;
+            } else {
+                int order = (int) rs.stream().filter(r -> Objects.equals(r.getFolderId(), in.folderId)).count();
+                ApiRequest created = requests.save(newRequest(collectionId, in.folderId, in.item, in.name, order));
+                rs.add(created);
+                stats.requestsAdded++;
             }
         }
     }
 
     /** Incoming content wins; empty incoming fields never wipe existing data. Examples merge by name. */
-    private void applyIncoming(ApiRequest r, ExportItem item, String name) {
+    private boolean applyIncoming(ApiRequest r, ExportItem item, String name) {
+        String before = signature(r);
         r.setName(truncate(name, 200));
         if (item.url() != null && !item.url().isBlank()) r.setUrl(truncate(item.url(), 4000));
         if (item.description() != null && !item.description().isBlank()) r.setDescription(item.description());
-        if (item.headers() != null && item.headers().isArray()) r.setHeaders(json.write(item.headers()));
-        if (item.queryParams() != null && item.queryParams().isArray()) r.setQueryParams(json.write(item.queryParams()));
-        if (item.body() != null && item.body().isObject()) r.setBody(json.write(item.body()));
-        if (item.auth() != null && item.auth().isObject()) r.setAuth(json.write(item.auth()));
+        // Only replace JSON fields whose content really differs: each export gives rows fresh ids, and
+        // rewriting identical data would churn ids and report false "updates".
+        if (item.headers() != null && item.headers().isArray() && !sameContent(json.readArray(r.getHeaders()), item.headers())) {
+            r.setHeaders(json.write(item.headers()));
+        }
+        if (item.queryParams() != null && item.queryParams().isArray()
+                && !sameContent(json.readArray(r.getQueryParams()), item.queryParams())) {
+            r.setQueryParams(json.write(item.queryParams()));
+        }
+        if (item.body() != null && item.body().isObject() && !sameContent(json.readObject(r.getBody()), item.body())) {
+            r.setBody(json.write(item.body()));
+        }
+        if (item.auth() != null && item.auth().isObject() && !sameContent(json.readObject(r.getAuth()), item.auth())) {
+            r.setAuth(json.write(item.auth()));
+        }
         IntegrationStatus status = IntegrationStatus.parseOrNull(item.integrationStatus());
         if (status != null) r.setIntegrationStatus(status);
         if (item.examples() != null && item.examples().isArray() && !item.examples().isEmpty()) {
+            JsonNode existing = json.readArray(r.getExamples());
+            Map<String, JsonNode> existingByName = new HashMap<>();
+            for (JsonNode ex : existing) existingByName.putIfAbsent(ex.path("name").asText("").toLowerCase(Locale.ROOT), ex);
             ArrayNode merged = json.array();
             Set<String> incomingNames = new HashSet<>();
             for (JsonNode ex : item.examples()) incomingNames.add(ex.path("name").asText("").toLowerCase(Locale.ROOT));
-            for (JsonNode ex : json.readArray(r.getExamples())) {
+            for (JsonNode ex : existing) {
                 if (!incomingNames.contains(ex.path("name").asText("").toLowerCase(Locale.ROOT))) merged.add(ex);
             }
-            item.examples().forEach(merged::add);
-            r.setExamples(json.write(merged));
+            for (JsonNode ex : item.examples()) {
+                JsonNode old = existingByName.get(ex.path("name").asText("").toLowerCase(Locale.ROOT));
+                merged.add(old != null && sameContent(old, ex) ? old : ex); // keep the stored one if identical
+            }
+            if (!sameContent(existing, merged) || existing.size() != merged.size()) r.setExamples(json.write(merged));
         }
+        return !before.equals(signature(r));
+    }
+
+    /** Keys that differ between two exports of the same data without meaning anything. */
+    private static final Set<String> VOLATILE_KEYS = Set.of("id", "createdAt");
+
+    /** Equal after ignoring row ids/timestamps and treating missing, null and "" alike. */
+    static boolean sameContent(JsonNode a, JsonNode b) {
+        return normalized(a).equals(normalized(b));
+    }
+
+    private static JsonNode normalized(JsonNode n) {
+        if (n == null || n.isNull() || n.isMissingNode()) return com.fasterxml.jackson.databind.node.NullNode.instance;
+        if (n.isObject()) {
+            var out = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+            n.properties().forEach(e -> {
+                JsonNode v = e.getValue();
+                if (VOLATILE_KEYS.contains(e.getKey()) || v.isNull() || (v.isTextual() && v.asText().isEmpty())) return;
+                out.set(e.getKey(), normalized(v));
+            });
+            return out;
+        }
+        if (n.isArray()) {
+            ArrayNode out = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.arrayNode();
+            n.forEach(v -> out.add(normalized(v)));
+            return out;
+        }
+        return n;
+    }
+
+    /** Everything a merge can change on a request, to tell "updated" from "unchanged". */
+    private static String signature(ApiRequest r) {
+        return String.join("\u0001", String.valueOf(r.getName()), String.valueOf(r.getUrl()),
+                String.valueOf(r.getDescription()), String.valueOf(r.getHeaders()), String.valueOf(r.getQueryParams()),
+                String.valueOf(r.getBody()), String.valueOf(r.getAuth()), String.valueOf(r.getExamples()),
+                String.valueOf(r.getIntegrationStatus()));
     }
 
     /** Existing values win (they are often environment-specific); new keys are appended. */
@@ -419,6 +579,7 @@ public class CollectionService {
     @Transactional
     public OrganizeResult organizeFolderPaths(UUID collectionId) {
         ApiCollection c = loadWithAccess(collectionId, WorkspaceRole.EDITOR);
+        CollectionSnapshot restorePoint = snapshots.capture(c, "Before organizing into folders", true);
         List<Folder> fs = new ArrayList<>(folders.findByCollectionIdOrderBySortOrderAscCreatedAtAsc(c.getId()));
         List<ApiRequest> rs = new ArrayList<>(requests.findByCollectionIdOrderBySortOrderAscCreatedAtAsc(c.getId()));
         OrganizeStats st = new OrganizeStats();
@@ -455,6 +616,8 @@ public class CollectionService {
         if (result.changed()) {
             collections.saveAndFlush(c); // bump updatedAt
             activity.log(c.getWorkspaceId(), SecurityUtils.currentUserId(), "organized folders in", "collection", c.getName());
+        } else {
+            snapshots.discard(restorePoint); // nothing changed, nothing to roll back
         }
         return result;
     }

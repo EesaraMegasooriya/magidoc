@@ -259,3 +259,10 @@ body {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
+
+/* Printed reports: keep the status colours and bars, start clean pages, no app chrome */
+@media print {
+  @page { margin: 14mm 12mm; }
+  html, body, #root { height: auto; background: #fff; }
+  .report { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

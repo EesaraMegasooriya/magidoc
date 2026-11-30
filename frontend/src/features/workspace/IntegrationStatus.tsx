@@ -1,9 +1,10 @@
-import { Circle, CircleCheck, CircleDashed, CirclePlus, X } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { ChevronRight, FileChartColumn, Circle, CircleCheck, CircleDashed, CirclePlus, Folder as FolderIcon, X } from 'lucide-react';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { useSetIntegrationStatus } from '../../api/hooks';
 import { cn } from '../../lib/cn';
-import { countStatuses, INTEGRATION_DESCRIPTION, INTEGRATION_LABEL, INTEGRATION_STATUSES, integratedPercent, statusOf } from '../../lib/integration';
-import type { ApiRequest, IntegrationStatus } from '../../types';
+import { countByFolder, countStatuses, INTEGRATION_DESCRIPTION, INTEGRATION_LABEL, INTEGRATION_STATUSES, integratedPercent, statusOf, type StatusCounts } from '../../lib/integration';
+import { buildTree, type TreeNode } from '../../lib/tree';
+import type { ApiRequest, CollectionDetail, IntegrationStatus } from '../../types';
 import { Menu, type MenuItem } from '../../components/ui';
 import { useWs } from './context';
 
@@ -140,8 +141,9 @@ export function StatusPicker({
 }
 
 /** Collection-level progress: a stacked bar plus a legend with counts. */
-export function IntegrationProgress({ requests }: { requests: Pick<ApiRequest, 'integrationStatus'>[] }) {
-  const counts = countStatuses(requests);
+export function IntegrationProgress({ detail }: { detail: CollectionDetail }) {
+  const { wsId } = useWs();
+  const counts = countStatuses(detail.requests);
   if (counts.total === 0) return null;
   const pct = integratedPercent(counts);
   const nothingMarked = counts.UNMARKED === counts.total;
@@ -150,17 +152,23 @@ export function IntegrationProgress({ requests }: { requests: Pick<ApiRequest, '
   return (
     <section className="mb-6 rounded-xl border border-line bg-panel p-4" aria-label="Integration progress">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="font-semibold">Integration progress</h3>
+        <h3 className="flex items-center gap-3 font-semibold">
+          Integration progress
+          <a
+            href={reportUrl(wsId, detail.collection.id)}
+            target="_blank"
+            rel="noopener"
+            className="inline-flex items-center gap-1 text-xs font-medium text-accent-fg hover:underline"
+          >
+            <FileChartColumn className="size-3.5" /> Open report
+          </a>
+        </h3>
         <p className="text-sm text-muted">
           <span className="font-semibold text-fg">{counts.INTEGRATED}</span> of {counts.total} integrated
           <span className="ml-2 rounded-full bg-success-soft px-2 py-0.5 text-xs font-semibold text-success">{pct}%</span>
         </p>
       </div>
-      <div className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-panel-3" role="img" aria-label={summary}>
-        {(['INTEGRATED', 'IN_PROGRESS', 'NOT_STARTED'] as IntegrationStatus[]).map((s) =>
-          counts[s] > 0 ? <div key={s} className={cn('h-full', STATUS_BAR_CLASS[s])} style={{ width: `${(counts[s] / counts.total) * 100}%` }} /> : null,
-        )}
-      </div>
+      <StatusBar counts={counts} label={summary} className="h-2" />
       <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-xs text-muted">
         {INTEGRATION_STATUSES.map((s) => (
           <li key={s} className="flex items-center gap-1.5">
@@ -169,7 +177,7 @@ export function IntegrationProgress({ requests }: { requests: Pick<ApiRequest, '
           </li>
         ))}
         <li className="flex items-center gap-1.5">
-          <span className="size-3 rounded-full border border-dashed border-line-strong" aria-hidden="true" />
+          <span className="size-3 rounded-full border border-dashed border-faint" aria-hidden="true" />
           Not marked <span className="font-semibold text-fg">{counts.UNMARKED}</span>
         </li>
       </ul>
@@ -178,6 +186,172 @@ export function IntegrationProgress({ requests }: { requests: Pick<ApiRequest, '
           Mark each request as <b>Not yet</b>, <b>Integrating</b> or <b>Integrated</b> with the status icon beside it in the sidebar, or the status button at the top of an open request.
         </p>
       )}
+      {detail.folders.length > 0 && <FolderBreakdown detail={detail} />}
     </section>
   );
 }
+
+/** Stacked bar: integrated → integrating → not yet; the rest (not marked) is the empty track. */
+export function StatusBar({ counts, label, className }: { counts: StatusCounts; label: string; className?: string }) {
+  return (
+    <div className={cn('flex gap-0.5 overflow-hidden rounded-full bg-panel-3', className)} role="img" aria-label={label}>
+      {counts.total > 0 &&
+        (['INTEGRATED', 'IN_PROGRESS', 'NOT_STARTED'] as IntegrationStatus[]).map((s) =>
+          counts[s] > 0 ? <div key={s} className={cn('h-full', STATUS_BAR_CLASS[s])} style={{ width: `${(counts[s] / counts.total) * 100}%` }} /> : null,
+        )}
+    </div>
+  );
+}
+
+/** "12 of 40 integrated · 3 integrating · 5 not yet · 20 not marked" */
+export function describeCounts(c: StatusCounts): string {
+  if (c.total === 0) return 'No requests';
+  return `${c.INTEGRATED} of ${c.total} integrated · ${c.IN_PROGRESS} integrating · ${c.NOT_STARTED} not yet · ${c.UNMARKED} not marked`;
+}
+
+type FolderNodeT = Extract<TreeNode, { type: 'folder' }>;
+
+/** Per-folder progress as an expandable table (counts include sub-folders). */
+function FolderBreakdown({ detail }: { detail: CollectionDetail }) {
+  const tree = useMemo(() => buildTree(detail.folders, detail.requests), [detail.folders, detail.requests]);
+  const counts = useMemo(() => countByFolder(tree), [tree]);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const rootRequests = useMemo(() => countStatuses(tree.flatMap((n) => (n.type === 'request' ? [n.request] : []))), [tree]);
+  const foldersWithChildren = detail.folders.filter((f) => detail.folders.some((c) => c.parentId === f.id));
+  const allExpanded = foldersWithChildren.length > 0 && foldersWithChildren.every((f) => expanded.has(f.id));
+
+  const toggle = (id: string) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const rows = (nodes: TreeNode[], depth: number): ReactNode[] =>
+    nodes
+      .filter((n): n is FolderNodeT => n.type === 'folder')
+      .map((n) => {
+        const c = counts.get(n.folder.id)!;
+        const hasSub = n.children.some((ch) => ch.type === 'folder');
+        const open = expanded.has(n.folder.id);
+        return (
+          <Fragment key={n.folder.id}>
+            <BreakdownRow
+              name={n.folder.name}
+              counts={c}
+              depth={depth}
+              expandable={hasSub}
+              open={open}
+              onToggle={() => toggle(n.folder.id)}
+            />
+            {hasSub && open && rows(n.children, depth + 1)}
+          </Fragment>
+        );
+      });
+
+  return (
+    <div className="mt-5 border-t border-line pt-4">
+      <div className="mb-2 flex items-center justify-between">
+        <h4 className="text-sm font-semibold">By folder</h4>
+        {foldersWithChildren.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setExpanded(allExpanded ? new Set() : new Set(foldersWithChildren.map((f) => f.id)))}
+            className="rounded px-1.5 py-0.5 text-xs text-accent-fg hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+          >
+            {allExpanded ? 'Collapse all' : 'Expand all'}
+          </button>
+        )}
+      </div>
+      <div className="-mx-1 overflow-x-auto">
+        <table className="w-full min-w-[520px] border-separate border-spacing-0 text-[13px]" aria-label="Integration progress by folder">
+          <thead>
+            <tr className="text-left text-[11px] uppercase tracking-wide text-faint">
+              <th scope="col" className="px-1 pb-1.5 font-medium">Folder</th>
+              <th scope="col" className="px-2 pb-1.5 font-medium">Progress</th>
+              {INTEGRATION_STATUSES.map((st) => (
+                <th key={st} scope="col" className="w-12 px-1 pb-1.5 text-center font-medium" title={INTEGRATION_LABEL[st]}>
+                  <StatusIcon status={st} className="mx-auto size-3" />
+                  <span className="sr-only">{INTEGRATION_LABEL[st]}</span>
+                </th>
+              ))}
+              <th scope="col" className="w-12 px-1 pb-1.5 text-center font-medium" title="Not marked">
+                <span className="mx-auto block size-3 rounded-full border border-dashed border-faint" aria-hidden="true" />
+                <span className="sr-only">Not marked</span>
+              </th>
+              <th scope="col" className="w-16 px-1 pb-1.5 text-right font-medium">Done</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows(tree, 0)}
+            {rootRequests.total > 0 && <BreakdownRow name="Not in a folder" counts={rootRequests} depth={0} muted />}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function BreakdownRow({
+  name,
+  counts,
+  depth,
+  expandable,
+  open,
+  onToggle,
+  muted,
+}: {
+  name: string;
+  counts: StatusCounts;
+  depth: number;
+  expandable?: boolean;
+  open?: boolean;
+  onToggle?: () => void;
+  muted?: boolean;
+}) {
+  const pct = integratedPercent(counts);
+  const done = counts.total > 0 && counts.INTEGRATED === counts.total;
+  const cell = 'border-t border-line px-1 py-1.5';
+  return (
+    <tr className="hover:bg-panel-2" data-folder-row={name}>
+      <td className={cell}>
+        <div className="flex min-w-0 items-center gap-1.5" style={{ paddingLeft: depth * 16 }}>
+          {expandable ? (
+            <button
+              type="button"
+              onClick={onToggle}
+              aria-expanded={open}
+              aria-label={`${open ? 'Collapse' : 'Expand'} ${name}`}
+              className="flex size-4 shrink-0 items-center justify-center rounded text-faint hover:text-fg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+            >
+              <ChevronRight className={cn('size-3.5 transition-transform', open && 'rotate-90')} />
+            </button>
+          ) : (
+            <span className="size-4 shrink-0" />
+          )}
+          <FolderIcon className={cn('size-3.5 shrink-0', muted ? 'text-faint' : 'text-warning')} aria-hidden="true" />
+          <span className={cn('truncate', muted && 'italic text-muted')} title={name}>{name}</span>
+        </div>
+      </td>
+      <td className={cn(cell, 'w-[32%] px-2')}>
+        <StatusBar counts={counts} label={`${name}: ${describeCounts(counts)}`} className="h-1.5" />
+      </td>
+      {(['NOT_STARTED', 'IN_PROGRESS', 'INTEGRATED', 'UNMARKED'] as const).map((k) => (
+        <td key={k} className={cn(cell, 'text-center tabular-nums', counts[k] ? 'text-fg' : 'text-faint')}>
+          {counts[k]}
+        </td>
+      ))}
+      <td className={cn(cell, 'text-right tabular-nums')}>
+        {counts.total === 0 ? (
+          <span className="text-faint">—</span>
+        ) : (
+          <span className={cn('font-semibold', done ? 'text-success' : 'text-fg')}>{pct}%</span>
+        )}
+      </td>
+    </tr>
+  );
+}
+
+/** The printable report page for a collection (opens in its own tab). */
+export const reportUrl = (wsId: string, collectionId: string) => `/w/${wsId}/collections/${collectionId}/report`;

@@ -224,7 +224,33 @@ export interface MergeResult {
   collection: Collection;
   requestsAdded: number;
   requestsUpdated: number;
+  /** Matched requests that were already identical. */
+  requestsUnchanged: number;
   foldersAdded: number;
+  dryRun: boolean;
+  /** Restore point taken before the merge (null for a preview or when nothing changed). */
+  restorePointId: string | null;
+}
+
+/** A saved copy of a collection that it can be rolled back to. */
+export interface RestorePoint {
+  id: string;
+  label: string;
+  /** Saved by MagiDoc before a merge, organize or restore (vs. by a person). */
+  automatic: boolean;
+  folderCount: number;
+  requestCount: number;
+  createdByName: string | null;
+  createdAt: string;
+}
+
+export interface RestoreResult {
+  collectionId: string;
+  name: string;
+  folderCount: number;
+  requestCount: number;
+  /** Restore point with the state from just before this restore. */
+  backupId: string;
 }
 
 export type WsMessageFormat = 'text' | 'json';

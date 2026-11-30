@@ -11,6 +11,7 @@ import { useAuth } from './store/auth';
 const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
 const TeamsPage = lazy(() => import('./pages/TeamsPage').then((m) => ({ default: m.TeamsPage })));
 const WorkspacePage = lazy(() => import('./pages/WorkspacePage').then((m) => ({ default: m.WorkspacePage })));
+const ReportPage = lazy(() => import('./pages/ReportPage').then((m) => ({ default: m.ReportPage })));
 const PublicDocsPage = lazy(() => import('./pages/PublicDocsPage').then((m) => ({ default: m.PublicDocsPage })));
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -54,6 +55,7 @@ export default function App() {
       <Route path="/" element={<RequireAuth><DashboardPage /></RequireAuth>} />
       <Route path="/teams" element={<RequireAuth><TeamsPage /></RequireAuth>} />
       <Route path="/w/:workspaceId" element={<RequireAuth><WorkspacePage /></RequireAuth>} />
+      <Route path="/w/:workspaceId/collections/:collectionId/report" element={<RequireAuth><ReportPage /></RequireAuth>} />
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
     </Suspense>

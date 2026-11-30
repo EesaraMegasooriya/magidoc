@@ -22,6 +22,8 @@ import type {
   PublicDocs,
   RequestDraft,
   ResponseExample,
+  RestorePoint,
+  RestoreResult,
   Role,
   ShareLink,
   Snippet,
@@ -55,6 +57,7 @@ export const keys = {
   websockets: (wsId: string) => ['websockets', wsId] as const,
   snippets: (wsId: string) => ['snippets', wsId] as const,
   snippet: (id: string) => ['snippet', id] as const,
+  restorePoints: (colId: string) => ['restore-points', colId] as const,
 };
 
 const normalizeCollection = (c: Collection): Collection => ({
@@ -273,6 +276,10 @@ export const useCollection = (id: string | undefined) =>
     enabled: !!id,
   });
 
+/** The collection's detail from the cache, fetching it if it isn't loaded yet (e.g. a collapsed collection). */
+export const fetchCollection = (qc: ReturnType<typeof useQueryClient>, id: string) =>
+  qc.ensureQueryData({ queryKey: keys.collection(id), queryFn: () => get<CollectionDetail>(`/collections/${id}`).then(normalizeDetail) });
+
 const colKeys = (wsId: string, colId?: string) =>
   [keys.collections(wsId), keys.activity(wsId), keys.workspaces, ...(colId ? [keys.collection(colId)] : [])] as QueryKey[];
 
@@ -288,8 +295,18 @@ export const useImportCollection = (wsId: string) =>
     success: (c) => `Imported “${c.name}”`,
   });
 
+export function describeMerge(r: Pick<MergeResult, 'requestsAdded' | 'requestsUpdated' | 'requestsUnchanged' | 'foldersAdded'>): string {
+  const parts = [
+    `${r.requestsAdded} request${r.requestsAdded === 1 ? '' : 's'} added`,
+    `${r.requestsUpdated} updated`,
+    `${r.requestsUnchanged} unchanged`,
+  ];
+  if (r.foldersAdded) parts.push(`${r.foldersAdded} folder${r.foldersAdded === 1 ? '' : 's'} added`);
+  return parts.join(', ');
+}
+
 const mergeMessage = (r: MergeResult) =>
-  `“${r.collection.name}”: ${r.requestsAdded} added, ${r.requestsUpdated} updated${r.foldersAdded ? `, ${r.foldersAdded} folders added` : ''}`;
+  `“${r.collection.name}”: ${describeMerge(r)}${r.restorePointId ? ' · restore point saved' : ''}`;
 
 /** Imports several files as one collection, auto-merging overlapping folders and requests. */
 export const useImportMerged = (wsId: string) =>
@@ -299,12 +316,98 @@ export const useImportMerged = (wsId: string) =>
     { invalidate: () => colKeys(wsId), success: mergeMessage },
   );
 
-/** Merges files into an existing collection (matched items are updated in place). */
+/** Merges files into an existing collection (matched items are updated in place; a restore point is saved first). */
 export const useMergeIntoCollection = (wsId: string) =>
   useApiMutation(
     (v: { collectionId: string; collections: ExportCollection[] }) =>
       api.post<MergeResult>(`/collections/${v.collectionId}/merge`, { collections: v.collections }).then((r) => r.data),
-    { invalidate: (v) => colKeys(wsId, v.collectionId), success: mergeMessage },
+    {
+      invalidate: (v) => [...colKeys(wsId, v.collectionId), keys.restorePoints(v.collectionId)],
+      success: mergeMessage,
+    },
+  );
+
+/** Runs the merge on the server and rolls it back: what WOULD happen, with nothing saved. */
+export const previewMerge = (collectionId: string, collections: ExportCollection[]) =>
+  api.post<MergeResult>(`/collections/${collectionId}/merge`, { collections }, { params: { dryRun: true } }).then((r) => r.data);
+
+// ---------------- Many items at once ----------------
+
+export interface BulkResult {
+  requests: number;
+  folders: number;
+  insideFolders: number;
+  restorePointId: string | null;
+}
+
+export interface GroupResult {
+  groups: number;
+  foldersCreated: number;
+  requestsMoved: number;
+  restorePointId: string | null;
+}
+
+const countText = (requests: number, folders: number) =>
+  [requests && `${requests} request${requests === 1 ? '' : 's'}`, folders && `${folders} folder${folders === 1 ? '' : 's'}`]
+    .filter(Boolean)
+    .join(' and ') || 'nothing';
+
+/** Moves a multi-selection into a folder (null = top of the collection). A restore point is saved first. */
+export const useBulkMove = (wsId: string) =>
+  useApiMutation(
+    (v: { collectionId: string; requestIds: string[]; folderIds: string[]; targetFolderId: string | null }) =>
+      api
+        .post<BulkResult>(`/collections/${v.collectionId}/bulk-move`, { requestIds: v.requestIds, folderIds: v.folderIds, targetFolderId: v.targetFolderId })
+        .then((r) => r.data),
+    {
+      invalidate: (v) => [...colKeys(wsId, v.collectionId), keys.restorePoints(v.collectionId)],
+      success: (r) => (r.restorePointId ? `Moved ${countText(r.requests, r.folders)} · restore point saved` : 'Already there — nothing moved'),
+    },
+  );
+
+export const useBulkDelete = (wsId: string) =>
+  useApiMutation(
+    (v: { collectionId: string; requestIds: string[]; folderIds: string[] }) =>
+      api.post<BulkResult>(`/collections/${v.collectionId}/bulk-delete`, { requestIds: v.requestIds, folderIds: v.folderIds }).then((r) => r.data),
+    {
+      invalidate: (v) => [...colKeys(wsId, v.collectionId), keys.restorePoints(v.collectionId)],
+      success: (r) => `Deleted ${countText(r.requests, r.folders)} · undo from Restore points`,
+    },
+  );
+
+/** Puts requests that share a name (e.g. "Login" GET/POST/PATCH) into a folder with that name. */
+export const useGroupSameNames = (wsId: string) =>
+  useApiMutation(
+    (collectionId: string) => api.post<GroupResult>(`/collections/${collectionId}/group-same-names`).then((r) => r.data),
+    {
+      invalidate: (collectionId) => [...colKeys(wsId, collectionId), keys.restorePoints(collectionId)],
+      success: (r) =>
+        r.groups === 0
+          ? 'No requests share a name — nothing to group'
+          : `Grouped ${r.requestsMoved} requests into ${r.groups} folder${r.groups === 1 ? '' : 's'} · restore point saved`,
+    },
+  );
+
+// ---------------- Restore points ----------------
+
+export const useRestorePoints = (collectionId: string) =>
+  useQuery({ queryKey: keys.restorePoints(collectionId), queryFn: () => get<RestorePoint[]>(`/collections/${collectionId}/snapshots`) });
+
+export const useCreateRestorePoint = (wsId: string) =>
+  useApiMutation(
+    (v: { collectionId: string; label?: string }) =>
+      api.post<RestorePoint>(`/collections/${v.collectionId}/snapshots`, { label: v.label ?? null }).then((r) => r.data),
+    { invalidate: (v) => [keys.restorePoints(v.collectionId), keys.activity(wsId)], success: 'Restore point saved' },
+  );
+
+export const useRestore = (wsId: string) =>
+  useApiMutation(
+    (v: { collectionId: string; point: RestorePoint }) =>
+      api.post<RestoreResult>(`/collections/${v.collectionId}/snapshots/${v.point.id}/restore`).then((r) => r.data),
+    {
+      invalidate: (v) => [...colKeys(wsId, v.collectionId), keys.restorePoints(v.collectionId)],
+      success: (r) => `Restored “${r.name}”: ${r.requestCount} requests in ${r.folderCount} folders. You can undo this from the newest restore point.`,
+    },
   );
 
 export interface OrganizeResult {
@@ -319,7 +422,7 @@ export const useOrganizeFolderPaths = (wsId: string) =>
   useApiMutation(
     (collectionId: string) => api.post<OrganizeResult>(`/collections/${collectionId}/organize-folder-paths`).then((r) => r.data),
     {
-      invalidate: (collectionId) => colKeys(wsId, collectionId),
+      invalidate: (collectionId) => [...colKeys(wsId, collectionId), keys.restorePoints(collectionId)],
       success: (r) => {
         const moved = r.foldersMoved + r.foldersMerged + r.requestsMoved;
         return moved === 0 ? 'Already organized — nothing to change' : `Organized ${moved} item${moved === 1 ? '' : 's'} into folders`;

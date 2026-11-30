@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { countStatuses, integratedPercent, matchesStatus, statusOf } from './integration';
+import { countByFolder, countStatuses, integratedPercent, matchesStatus, statusOf } from './integration';
+import { buildTree } from './tree';
+import type { ApiRequest, Folder } from '../types';
 import type { IntegrationStatus } from '../types';
 
 const r = (integrationStatus?: IntegrationStatus | null | string) => ({ integrationStatus: integrationStatus as IntegrationStatus | null | undefined });
@@ -25,5 +27,28 @@ describe('integration status', () => {
     expect(c).toEqual({ NOT_STARTED: 1, IN_PROGRESS: 1, INTEGRATED: 2, UNMARKED: 2, total: 6 });
     expect(integratedPercent(c)).toBe(33);
     expect(integratedPercent(countStatuses([]))).toBe(0);
+  });
+});
+
+describe('countByFolder', () => {
+  const folder = (id: string, parentId: string | null = null) => ({ id, parentId, name: id, sortOrder: 0 }) as Folder;
+  const req = (id: string, folderId: string | null, integrationStatus: IntegrationStatus | null) =>
+    ({ id, folderId, name: id, sortOrder: 0, integrationStatus }) as ApiRequest;
+
+  it('counts each folder including its sub-folders', () => {
+    const tree = buildTree(
+      [folder('External'), folder('Quiz', 'External'), folder('Empty')],
+      [
+        req('a', 'External', 'INTEGRATED'),
+        req('b', 'Quiz', 'IN_PROGRESS'),
+        req('c', 'Quiz', 'INTEGRATED'),
+        req('d', 'Quiz', null),
+        req('root', null, 'NOT_STARTED'),
+      ],
+    );
+    const counts = countByFolder(tree);
+    expect(counts.get('Quiz')).toEqual({ NOT_STARTED: 0, IN_PROGRESS: 1, INTEGRATED: 1, UNMARKED: 1, total: 3 });
+    expect(counts.get('External')).toEqual({ NOT_STARTED: 0, IN_PROGRESS: 1, INTEGRATED: 2, UNMARKED: 1, total: 4 });
+    expect(counts.get('Empty')).toEqual({ NOT_STARTED: 0, IN_PROGRESS: 0, INTEGRATED: 0, UNMARKED: 0, total: 0 });
   });
 });

@@ -1,7 +1,10 @@
 import clsx from 'clsx';
 import { FileJson, GitMerge, Plus, Terminal, Upload, X } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
-import { useCollections, useImportCollection, useImportMerged, useMergeIntoCollection } from '../../api/hooks';
+import { describeMerge, previewMerge, useCollections, useImportCollection, useImportMerged, useMergeIntoCollection } from '../../api/hooks';
+import { confirm } from '../../store/confirm';
+import { errorMessage } from '../../lib/api';
+import toast from 'react-hot-toast';
 import { Badge, Button, Input, Modal, Segmented, Select } from '../../components/ui';
 import { findFolderPathNames, groupByFolderPaths, parseCurl, parseImport, splitFolderPath, type ImportFormat } from '../../lib/interchange';
 import { uid } from '../../lib/utils';
@@ -11,7 +14,7 @@ import { CodeTextarea } from './BodyEditor';
 import { useNewScratch } from './TabBar';
 import { useWs } from './context';
 
-const FORMAT_LABEL: Record<ImportFormat, string> = { magidoc: 'MagiDoc', postman: 'Postman', openapi: 'OpenAPI' };
+const FORMAT_LABEL: Record<ImportFormat, string> = { magidoc: 'MagiDoc', postman: 'Postman', openapi: 'OpenAPI', hoppscotch: 'Hoppscotch' };
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
 const MAX_SOURCES = 20;
 
@@ -65,7 +68,8 @@ export function ImportModal({ onClose, initialCollectionId }: Readonly<{ onClose
   const pathFolders = [...new Set(pathNames.map((n) => (splitFolderPath(n) ?? [n.trim().replace(/\/+$/, '')])[0]))];
   const defaultName = valid.length ? valid.map((s) => s.collection.name).join(' + ').slice(0, 150) : '';
   const target = collections?.find((c) => c.id === targetId);
-  const busy = importOne.isPending || importMerged.isPending || mergeInto.isPending;
+  const [previewing, setPreviewing] = useState(false);
+  const busy = previewing || importOne.isPending || importMerged.isPending || mergeInto.isPending;
   const totalRequests = valid.reduce((n, s) => n + countRequests(s.collection.items), 0);
 
   const curlParsed = useMemo(() => {
@@ -103,6 +107,30 @@ export function ImportModal({ onClose, initialCollectionId }: Readonly<{ onClose
     onClose();
   };
 
+  /** Shows exactly what the merge will do (computed by the server, nothing saved) and asks before merging. */
+  const mergeWithPreview = async (collectionId: string, payload: ExportCollection[]) => {
+    setPreviewing(true);
+    let preview;
+    try {
+      preview = await previewMerge(collectionId, payload);
+    } catch (e) {
+      toast.error(errorMessage(e));
+      return;
+    } finally {
+      setPreviewing(false);
+    }
+    const nothing = preview.requestsAdded + preview.requestsUpdated + preview.foldersAdded === 0;
+    const ok = await confirm({
+      title: `Merge into “${preview.collection.name}”?`,
+      message: nothing
+        ? `Everything already matches (${preview.requestsUnchanged} requests unchanged). Merging will only refresh collection details, if any differ.`
+        : `This will be the result: ${describeMerge(preview)}. Nothing is deleted. A restore point is saved first, so you can roll back from the collection's Restore points tab.`,
+      confirmText: 'Merge',
+    });
+    if (!ok) return;
+    mergeInto.mutate({ collectionId, collections: payload }, { onSuccess: (r) => openCollection(r.collection.id, r.collection.name) });
+  };
+
   const submit = () => {
     if (mode === 'curl') {
       if (curlParsed?.ok) {
@@ -115,7 +143,7 @@ export function ImportModal({ onClose, initialCollectionId }: Readonly<{ onClose
     if (!payload.length) return;
     if (destination === 'existing') {
       if (!targetId) return;
-      mergeInto.mutate({ collectionId: targetId, collections: payload }, { onSuccess: (r) => openCollection(r.collection.id, r.collection.name) });
+      void mergeWithPreview(targetId, payload);
     } else if (payload.length === 1) {
       const only = payload[0];
       importOne.mutate(
@@ -146,7 +174,7 @@ export function ImportModal({ onClose, initialCollectionId }: Readonly<{ onClose
       open
       onClose={onClose}
       title="Import"
-      description="Postman v2.x, OpenAPI 3 / Swagger 2 (JSON or YAML), MagiDoc exports or a cURL command."
+      description="Postman v2.x, Hoppscotch, OpenAPI 3 / Swagger 2 (JSON or YAML), MagiDoc exports or a cURL command."
       width="max-w-2xl"
       footer={
         <>

@@ -1,0 +1,19 @@
+{
+  "magidoc": "1.0",
+  "name": "Bulk API",
+  "items": [
+    { "type": "folder", "name": "Auth", "items": [
+      { "type": "request", "name": "Login", "method": "GET", "url": "/login" },
+      { "type": "request", "name": "Login", "method": "POST", "url": "/login" },
+      { "type": "request", "name": "Login", "method": "PATCH", "url": "/login" },
+      { "type": "request", "name": "Logout", "method": "POST", "url": "/logout" }
+    ] },
+    { "type": "folder", "name": "Old", "items": [
+      { "type": "folder", "name": "Older", "items": [ { "type": "request", "name": "Deep", "method": "GET", "url": "/deep" } ] },
+      { "type": "request", "name": "Legacy", "method": "GET", "url": "/legacy" }
+    ] },
+    { "type": "request", "name": "Ping", "method": "GET", "url": "/ping" },
+    { "type": "request", "name": "Health", "method": "GET", "url": "/health" },
+    { "type": "request", "name": "Status", "method": "GET", "url": "/status" }
+  ]
+}

@@ -18,6 +18,13 @@ import com.magidoc.collection.CollectionDtos.RequestDto;
 import com.magidoc.collection.CollectionDtos.UpdateApiRequest;
 import com.magidoc.collection.CollectionDtos.UpdateCollection;
 import com.magidoc.collection.CollectionDtos.UpdateFolder;
+import com.magidoc.collection.CollectionDtos.BulkDelete;
+import com.magidoc.collection.CollectionDtos.BulkMove;
+import com.magidoc.collection.CollectionDtos.BulkResult;
+import com.magidoc.collection.CollectionDtos.GroupResult;
+import com.magidoc.collection.CollectionDtos.CreateSnapshot;
+import com.magidoc.collection.CollectionDtos.RestoreResult;
+import com.magidoc.collection.CollectionDtos.SnapshotSummary;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -28,6 +35,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -41,6 +49,8 @@ public class CollectionController {
 
     private final CollectionService collectionService;
     private final RequestService requestService;
+    private final CollectionSnapshotService snapshotService;
+    private final CollectionBulkService bulkService;
 
     // ---- Collections ----
 
@@ -68,10 +78,47 @@ public class CollectionController {
         return collectionService.importMerged(workspaceId, req);
     }
 
-    /** Merges imported collections into an existing collection. */
+    /** Merges imported collections into an existing collection. dryRun=true previews the result without saving. */
     @PostMapping("/collections/{id}/merge")
-    public MergeResult merge(@PathVariable UUID id, @Valid @RequestBody MergeRequest req) {
-        return collectionService.merge(id, req);
+    public MergeResult merge(@PathVariable UUID id, @Valid @RequestBody MergeRequest req,
+                             @RequestParam(defaultValue = "false") boolean dryRun) {
+        return collectionService.merge(id, req, dryRun);
+    }
+
+    // ---- Many items at once ----
+
+    @PostMapping("/collections/{id}/bulk-move")
+    public BulkResult bulkMove(@PathVariable UUID id, @Valid @RequestBody BulkMove req) {
+        return bulkService.move(id, req);
+    }
+
+    @PostMapping("/collections/{id}/bulk-delete")
+    public BulkResult bulkDelete(@PathVariable UUID id, @Valid @RequestBody BulkDelete req) {
+        return bulkService.delete(id, req);
+    }
+
+    /** Puts requests sharing a name (e.g. "Login" GET/POST/PATCH) into a folder with that name. */
+    @PostMapping("/collections/{id}/group-same-names")
+    public GroupResult groupSameNames(@PathVariable UUID id) {
+        return bulkService.groupSameNames(id);
+    }
+
+    // ---- Restore points ----
+
+    @GetMapping("/collections/{id}/snapshots")
+    public List<SnapshotSummary> snapshots(@PathVariable UUID id) {
+        return snapshotService.list(id);
+    }
+
+    @PostMapping("/collections/{id}/snapshots")
+    @ResponseStatus(HttpStatus.CREATED)
+    public SnapshotSummary createSnapshot(@PathVariable UUID id, @Valid @RequestBody(required = false) CreateSnapshot req) {
+        return snapshotService.create(id, req == null ? null : req.label());
+    }
+
+    @PostMapping("/collections/{id}/snapshots/{snapshotId}/restore")
+    public RestoreResult restoreSnapshot(@PathVariable UUID id, @PathVariable UUID snapshotId) {
+        return snapshotService.restore(id, snapshotId);
     }
 
     /** Turns "Folder/Name" style names into real (nested) folders, in place. */

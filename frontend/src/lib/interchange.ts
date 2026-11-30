@@ -4,10 +4,11 @@ import type { AuthConfig, BodyMode, ExportCollection, ExportItem, HttpMethod, Ke
 import { HTTP_METHODS } from '../types';
 import { newDraft, paramsFromUrl } from './request';
 import { uid } from './utils';
+import { fromHoppscotch, isHoppscotchExport } from './hoppscotch';
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-export type ImportFormat = 'magidoc' | 'postman' | 'openapi';
+export type ImportFormat = 'magidoc' | 'postman' | 'openapi' | 'hoppscotch';
 
 export function parseImport(text: string): { format: ImportFormat; collection: ExportCollection } {
   let doc: Json;
@@ -24,7 +25,8 @@ export function parseImport(text: string): { format: ImportFormat; collection: E
   if (doc.magidoc) return { format: 'magidoc', collection: doc as ExportCollection };
   if (doc.openapi || doc.swagger) return { format: 'openapi', collection: fromOpenApi(doc) };
   if (doc.info && Array.isArray(doc.item)) return { format: 'postman', collection: fromPostman(doc) };
-  throw new Error('Unsupported format. Use a MagiDoc export, Postman v2.1 collection or OpenAPI/Swagger spec.');
+  if (isHoppscotchExport(doc)) return { format: 'hoppscotch', collection: fromHoppscotch(doc) };
+  throw new Error('Unsupported format. Use a MagiDoc export, Postman v2.1 or Hoppscotch collection, or an OpenAPI/Swagger spec.');
 }
 
 // ---------------- Postman ----------------
@@ -190,7 +192,7 @@ function toPmItem(it: ExportItem): Json {
     },
     response: (Array.isArray(it.examples) ? it.examples : []).map((ex: Json) => ({
       name: ex.name,
-      code: ex.status,
+      code: ex.status || undefined,
       body: ex.body,
       header: ex.contentType ? [{ key: 'Content-Type', value: ex.contentType }] : [],
     })),

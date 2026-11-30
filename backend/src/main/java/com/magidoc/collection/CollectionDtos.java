@@ -75,7 +75,42 @@ public final class CollectionDtos {
                                @Size(max = 150) String name) {
     }
 
-    public record MergeResult(CollectionDto collection, int requestsAdded, int requestsUpdated, int foldersAdded) {
+    /**
+     * What a merge did (or, with dryRun, would do). requestsUnchanged = matched but already identical.
+     * restorePointId is the automatic restore point taken before the merge (null for a dry run or a no-op).
+     */
+    public record MergeResult(CollectionDto collection, int requestsAdded, int requestsUpdated, int requestsUnchanged,
+                              int foldersAdded, boolean dryRun, UUID restorePointId) {
+    }
+
+    /** Move a multi-selection into a folder (targetFolderId null = top of the collection). */
+    public record BulkMove(@Size(max = 2000) List<UUID> requestIds, @Size(max = 2000) List<UUID> folderIds,
+                           UUID targetFolderId) {
+    }
+
+    public record BulkDelete(@Size(max = 2000) List<UUID> requestIds, @Size(max = 2000) List<UUID> folderIds) {
+    }
+
+    /**
+     * requests/folders: how many were moved or deleted (deletes include folder contents; insideFolders = requests that
+     * went with a deleted folder). restorePointId is null when nothing changed.
+     */
+    public record BulkResult(int requests, int folders, int insideFolders, UUID restorePointId) {
+    }
+
+    /** groups: names that had several requests; requestsMoved: requests put into those folders. */
+    public record GroupResult(int groups, int foldersCreated, int requestsMoved, UUID restorePointId) {
+    }
+
+    public record SnapshotSummary(UUID id, String label, boolean automatic, int folderCount, int requestCount,
+                                  String createdByName, Instant createdAt) {
+    }
+
+    public record CreateSnapshot(@Size(max = 200) String label) {
+    }
+
+    /** backupId: the restore point holding the state from just before this restore (to undo it). */
+    public record RestoreResult(UUID collectionId, String name, int folderCount, int requestCount, UUID backupId) {
     }
 
     /** Outcome of turning "Folder/Name" names into real folders inside an existing collection. */

@@ -207,7 +207,7 @@ function Endpoint({ request: r, detail, scope, lang }: { request: ApiRequest; de
                     onClick={() => setExample(i)}
                     className={clsx('flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs cursor-pointer', i === example ? 'bg-panel-3 text-fg' : 'text-muted hover:text-fg')}
                   >
-                    <span className={clsx('font-mono font-semibold', statusColor(e.status))}>{e.status}</span>
+                    <span className={clsx('font-mono font-semibold', statusColor(e.status))}>{e.status || '—'}</span>
                     <span className="max-w-32 truncate">{e.name}</span>
                   </button>
                 ))}

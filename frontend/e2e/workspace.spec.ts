@@ -32,7 +32,7 @@ test('import two files and auto-merge them into one collection', async ({ page }
   await expect(dialog.getByRole('list', { name: 'Files to import' }).getByRole('listitem')).toHaveCount(2);
   await dialog.getByRole('button', { name: 'Merge 2 files into new collection' }).click();
   // List users (/users) and List all users (/users?_limit=5) are the same endpoint → updated, not duplicated
-  await expect(page.getByText('4 added, 1 updated, 2 folders added')).toBeVisible();
+  await expect(page.getByText(/4 requests added, 1 updated, 0 unchanged, 2 folders added/)).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Collection name' })).toHaveValue('Users API + Users API v2');
 });
 

@@ -29,8 +29,9 @@ import { CodeTextarea } from './BodyEditor';
 import { useScope, useWs } from './context';
 import { OrganizeBanner } from './OrganizeFolders';
 import { IntegrationProgress } from './IntegrationStatus';
+import { RestorePoints } from './RestorePoints';
 
-type Section = 'overview' | 'variables' | 'auth' | 'runner' | 'share';
+type Section = 'overview' | 'variables' | 'auth' | 'runner' | 'share' | 'restore';
 
 export function CollectionView({ tab }: { tab: Tab }) {
   const { data: detail, isLoading } = useCollection(tab.id);
@@ -51,6 +52,7 @@ export function CollectionView({ tab }: { tab: Tab }) {
             { value: 'auth', label: 'Authorization' },
             { value: 'runner', label: 'Runner' },
             { value: 'share', label: 'Share & publish' },
+            { value: 'restore', label: 'Restore points' },
           ]}
         />
       </div>
@@ -61,6 +63,7 @@ export function CollectionView({ tab }: { tab: Tab }) {
           {section === 'auth' && <AuthSection key={detail.collection.id} detail={detail} />}
           {section === 'runner' && <RunnerSection detail={detail} />}
           {section === 'share' && <ShareSection detail={detail} />}
+          {section === 'restore' && <RestorePoints detail={detail} />}
         </div>
       </div>
     </div>
@@ -127,7 +130,7 @@ function OverviewSection({ detail }: { detail: CollectionDetail }) {
   const dirty = value !== detail.collection.description;
   return (
     <div>
-      <IntegrationProgress requests={detail.requests} />
+      <IntegrationProgress detail={detail} />
       <div className="mb-3 flex items-center justify-between">
         <h3 className="font-semibold">Documentation</h3>
         {canEdit && (

@@ -1,0 +1,227 @@
+{
+  "v": 12,
+  "name": "CMS Hopp",
+  "description": "Synthetic Hoppscotch export for tests",
+  "auth": {
+    "authType": "bearer",
+    "authActive": true,
+    "token": "<<token>>"
+  },
+  "variables": [
+    {
+      "key": "baseUrl",
+      "initialValue": "https://cms.test",
+      "currentValue": "",
+      "secret": false
+    }
+  ],
+  "headers": [],
+  "requests": [],
+  "folders": [
+    {
+      "v": 12,
+      "name": "External User",
+      "folders": [
+        {
+          "v": 12,
+          "name": "Auth",
+          "folders": [],
+          "requests": [
+            {
+              "v": "17",
+              "name": "Login",
+              "method": "POST",
+              "endpoint": "<<baseUrl>>/api/v2/external/auth/login",
+              "params": [],
+              "headers": [],
+              "body": {
+                "contentType": "multipart/form-data",
+                "body": [
+                  {
+                    "key": "username",
+                    "value": "demo",
+                    "active": true,
+                    "isFile": false
+                  }
+                ]
+              },
+              "auth": {
+                "authType": "none",
+                "authActive": true
+              },
+              "responses": {
+                "OK": {
+                  "name": "OK",
+                  "code": 200,
+                  "status": "OK",
+                  "body": "{\"success\":true}",
+                  "headers": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ]
+                }
+              },
+              "requestVariables": []
+            }
+          ],
+          "auth": {
+            "authType": "inherit",
+            "authActive": true
+          },
+          "headers": [],
+          "variables": [],
+          "description": null
+        }
+      ],
+      "requests": [],
+      "auth": {
+        "authType": "inherit",
+        "authActive": true
+      },
+      "headers": [],
+      "variables": [],
+      "description": null
+    },
+    {
+      "v": 12,
+      "name": "Internal User",
+      "folders": [
+        {
+          "v": 12,
+          "name": "Conferences",
+          "folders": [
+            {
+              "v": 12,
+              "name": "Upload",
+              "folders": [],
+              "requests": [
+                {
+                  "v": "17",
+                  "name": "Feature Image",
+                  "method": "POST",
+                  "endpoint": "<<baseUrl>>/api/v2/internal/conference/<<confId>>/feature_image/upload",
+                  "params": [],
+                  "headers": [],
+                  "body": {
+                    "body": null,
+                    "contentType": null
+                  },
+                  "auth": {
+                    "authType": "inherit",
+                    "authActive": true
+                  },
+                  "responses": {},
+                  "requestVariables": []
+                },
+                {
+                  "v": "17",
+                  "name": "Footer Image",
+                  "method": "POST",
+                  "endpoint": "<<baseUrl>>/api/v2/internal/conference/<<confId>>/footer/upload",
+                  "params": [],
+                  "headers": [],
+                  "body": {
+                    "body": null,
+                    "contentType": null
+                  },
+                  "auth": {
+                    "authType": "inherit",
+                    "authActive": true
+                  },
+                  "responses": {},
+                  "requestVariables": []
+                },
+                {
+                  "v": "17",
+                  "name": "Header Image",
+                  "method": "POST",
+                  "endpoint": "<<baseUrl>>/api/v2/internal/conference/<<confId>>/feature_image/upload",
+                  "params": [],
+                  "headers": [],
+                  "body": {
+                    "body": null,
+                    "contentType": null
+                  },
+                  "auth": {
+                    "authType": "inherit",
+                    "authActive": true
+                  },
+                  "responses": {},
+                  "requestVariables": []
+                },
+                {
+                  "v": "17",
+                  "name": "Banner Image",
+                  "method": "POST",
+                  "endpoint": "<<baseUrl>>/api/v2/internal/conference/<<confId>>/banner/upload",
+                  "params": [],
+                  "headers": [],
+                  "body": {
+                    "body": null,
+                    "contentType": null
+                  },
+                  "auth": {
+                    "authType": "inherit",
+                    "authActive": true
+                  },
+                  "responses": {},
+                  "requestVariables": []
+                }
+              ],
+              "auth": {
+                "authType": "inherit",
+                "authActive": true
+              },
+              "headers": [],
+              "variables": [],
+              "description": null
+            }
+          ],
+          "requests": [
+            {
+              "v": "17",
+              "name": "Conference List",
+              "method": "GET",
+              "endpoint": "<<baseUrl>>/api/v2/internal/conference/list",
+              "params": [
+                {
+                  "key": "year",
+                  "value": "2026",
+                  "active": true
+                }
+              ],
+              "headers": [],
+              "body": {
+                "body": null,
+                "contentType": null
+              },
+              "auth": {
+                "authType": "inherit",
+                "authActive": true
+              },
+              "responses": {},
+              "requestVariables": []
+            }
+          ],
+          "auth": {
+            "authType": "inherit",
+            "authActive": true
+          },
+          "headers": [],
+          "variables": [],
+          "description": null
+        }
+      ],
+      "requests": [],
+      "auth": {
+        "authType": "inherit",
+        "authActive": true
+      },
+      "headers": [],
+      "variables": [],
+      "description": null
+    }
+  ]
+}

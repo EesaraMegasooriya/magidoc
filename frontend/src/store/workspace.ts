@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { ExecuteResponse, RequestDraft } from '../types';
 
-export type TabKind = 'request' | 'scratch' | 'collection' | 'environment' | 'settings' | 'docs' | 'websocket' | 'snippet';
+export type TabKind = 'request' | 'scratch' | 'collection' | 'environment' | 'settings' | 'docs' | 'websocket' | 'snippet' | 'page';
 
 export interface Tab {
   key: string;

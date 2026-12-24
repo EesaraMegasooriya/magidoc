@@ -10,6 +10,7 @@ import type {
   AuthConfig,
   Collection,
   CollectionDetail,
+  CollectionPage,
   CollectionSummary,
   Environment,
   ExportCollection,
@@ -71,6 +72,7 @@ export const normalizeDetail = (d: CollectionDetail): CollectionDetail => ({
   collection: normalizeCollection(d.collection),
   folders: d.folders,
   requests: d.requests.map(normalizeRequest),
+  pages: (d.pages ?? []).map((p) => ({ ...p, content: p.content ?? '' })),
 });
 
 /** Mutation helper: shows errors as toasts and invalidates the given keys on success. */
@@ -295,13 +297,17 @@ export const useImportCollection = (wsId: string) =>
     success: (c) => `Imported “${c.name}”`,
   });
 
-export function describeMerge(r: Pick<MergeResult, 'requestsAdded' | 'requestsUpdated' | 'requestsUnchanged' | 'foldersAdded'>): string {
+export function describeMerge(
+  r: Pick<MergeResult, 'requestsAdded' | 'requestsUpdated' | 'requestsUnchanged' | 'foldersAdded'> & Partial<Pick<MergeResult, 'pagesAdded' | 'pagesUpdated'>>,
+): string {
   const parts = [
     `${r.requestsAdded} request${r.requestsAdded === 1 ? '' : 's'} added`,
     `${r.requestsUpdated} updated`,
     `${r.requestsUnchanged} unchanged`,
   ];
   if (r.foldersAdded) parts.push(`${r.foldersAdded} folder${r.foldersAdded === 1 ? '' : 's'} added`);
+  if (r.pagesAdded) parts.push(`${r.pagesAdded} document${r.pagesAdded === 1 ? '' : 's'} added`);
+  if (r.pagesUpdated) parts.push(`${r.pagesUpdated} document${r.pagesUpdated === 1 ? '' : 's'} updated`);
   return parts.join(', ');
 }
 
@@ -338,6 +344,7 @@ export interface BulkResult {
   folders: number;
   insideFolders: number;
   restorePointId: string | null;
+  pages: number;
 }
 
 export interface GroupResult {
@@ -347,31 +354,43 @@ export interface GroupResult {
   restorePointId: string | null;
 }
 
-const countText = (requests: number, folders: number) =>
-  [requests && `${requests} request${requests === 1 ? '' : 's'}`, folders && `${folders} folder${folders === 1 ? '' : 's'}`]
-    .filter(Boolean)
-    .join(' and ') || 'nothing';
+const countText = (requests: number, folders: number, pages = 0) => {
+  const parts = [
+    requests && `${requests} request${requests === 1 ? '' : 's'}`,
+    pages && `${pages} document${pages === 1 ? '' : 's'}`,
+    folders && `${folders} folder${folders === 1 ? '' : 's'}`,
+  ].filter(Boolean) as string[];
+  if (!parts.length) return 'nothing';
+  return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+};
 
 /** Moves a multi-selection into a folder (null = top of the collection). A restore point is saved first. */
 export const useBulkMove = (wsId: string) =>
   useApiMutation(
-    (v: { collectionId: string; requestIds: string[]; folderIds: string[]; targetFolderId: string | null }) =>
+    (v: { collectionId: string; requestIds: string[]; folderIds: string[]; pageIds: string[]; targetFolderId: string | null }) =>
       api
-        .post<BulkResult>(`/collections/${v.collectionId}/bulk-move`, { requestIds: v.requestIds, folderIds: v.folderIds, targetFolderId: v.targetFolderId })
+        .post<BulkResult>(`/collections/${v.collectionId}/bulk-move`, {
+          requestIds: v.requestIds,
+          folderIds: v.folderIds,
+          pageIds: v.pageIds,
+          targetFolderId: v.targetFolderId,
+        })
         .then((r) => r.data),
     {
       invalidate: (v) => [...colKeys(wsId, v.collectionId), keys.restorePoints(v.collectionId)],
-      success: (r) => (r.restorePointId ? `Moved ${countText(r.requests, r.folders)} · restore point saved` : 'Already there — nothing moved'),
+      success: (r) => (r.restorePointId ? `Moved ${countText(r.requests, r.folders, r.pages)} · restore point saved` : 'Already there — nothing moved'),
     },
   );
 
 export const useBulkDelete = (wsId: string) =>
   useApiMutation(
-    (v: { collectionId: string; requestIds: string[]; folderIds: string[] }) =>
-      api.post<BulkResult>(`/collections/${v.collectionId}/bulk-delete`, { requestIds: v.requestIds, folderIds: v.folderIds }).then((r) => r.data),
+    (v: { collectionId: string; requestIds: string[]; folderIds: string[]; pageIds: string[] }) =>
+      api
+        .post<BulkResult>(`/collections/${v.collectionId}/bulk-delete`, { requestIds: v.requestIds, folderIds: v.folderIds, pageIds: v.pageIds })
+        .then((r) => r.data),
     {
       invalidate: (v) => [...colKeys(wsId, v.collectionId), keys.restorePoints(v.collectionId)],
-      success: (r) => `Deleted ${countText(r.requests, r.folders)} · undo from Restore points`,
+      success: (r) => `Deleted ${countText(r.requests, r.folders, r.pages)} · undo from Restore points`,
     },
   );
 
@@ -387,6 +406,42 @@ export const useGroupSameNames = (wsId: string) =>
           : `Grouped ${r.requestsMoved} requests into ${r.groups} folder${r.groups === 1 ? '' : 's'} · restore point saved`,
     },
   );
+
+// ---------------- Documents ----------------
+
+export const useCreatePage = (wsId: string) =>
+  useApiMutation(
+    (v: { collectionId: string; folderId: string | null; name: string; content?: string }) =>
+      api.post<CollectionPage>(`/collections/${v.collectionId}/pages`, { name: v.name, folderId: v.folderId, content: v.content ?? '' }).then((r) => r.data),
+    { invalidate: (v) => colKeys(wsId, v.collectionId), success: (p) => `Created “${p.name}”` },
+  );
+
+/**
+ * Saves a document. version = the version the edit started from; a 409 means a teammate saved first (the caller
+ * shows the conflict choices, so this hook doesn't toast that case). The cached collection is patched in place.
+ */
+export const useSavePage = (wsId: string) => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { id: string; collectionId: string; name?: string; content?: string; version: number }) =>
+      api.put<CollectionPage>(`/pages/${v.id}`, { name: v.name, content: v.content, version: v.version }).then((r) => r.data),
+    onSuccess: (saved) => {
+      qc.setQueryData<CollectionDetail>(keys.collection(saved.collectionId), (old) =>
+        old ? { ...old, pages: old.pages.map((p) => (p.id === saved.id ? saved : p)) } : old,
+      );
+      qc.invalidateQueries({ queryKey: keys.activity(wsId) });
+    },
+    onError: (e) => {
+      if (!(axios.isAxiosError(e) && e.response?.status === 409)) toast.error(errorMessage(e));
+    },
+  });
+};
+
+export const useDeletePage = (wsId: string) =>
+  useApiMutation((v: { id: string; collectionId: string }) => api.delete(`/pages/${v.id}`), {
+    invalidate: (v) => colKeys(wsId, v.collectionId),
+    success: 'Document deleted',
+  });
 
 // ---------------- Restore points ----------------
 

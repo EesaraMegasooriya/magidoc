@@ -23,6 +23,9 @@ import com.magidoc.collection.CollectionDtos.BulkMove;
 import com.magidoc.collection.CollectionDtos.BulkResult;
 import com.magidoc.collection.CollectionDtos.GroupResult;
 import com.magidoc.collection.CollectionDtos.CreateSnapshot;
+import com.magidoc.collection.CollectionDtos.CreatePage;
+import com.magidoc.collection.CollectionDtos.PageDto;
+import com.magidoc.collection.CollectionDtos.UpdatePage;
 import com.magidoc.collection.CollectionDtos.RestoreResult;
 import com.magidoc.collection.CollectionDtos.SnapshotSummary;
 import jakarta.validation.Valid;
@@ -51,6 +54,7 @@ public class CollectionController {
     private final RequestService requestService;
     private final CollectionSnapshotService snapshotService;
     private final CollectionBulkService bulkService;
+    private final CollectionPageService pageService;
 
     // ---- Collections ----
 
@@ -83,6 +87,25 @@ public class CollectionController {
     public MergeResult merge(@PathVariable UUID id, @Valid @RequestBody MergeRequest req,
                              @RequestParam(defaultValue = "false") boolean dryRun) {
         return collectionService.merge(id, req, dryRun);
+    }
+
+    // ---- Documents ----
+
+    @PostMapping("/collections/{id}/pages")
+    @ResponseStatus(HttpStatus.CREATED)
+    public PageDto createPage(@PathVariable UUID id, @Valid @RequestBody CreatePage req) {
+        return pageService.create(id, req);
+    }
+
+    @PutMapping("/pages/{id}")
+    public PageDto updatePage(@PathVariable UUID id, @Valid @RequestBody UpdatePage req) {
+        return pageService.update(id, req);
+    }
+
+    @DeleteMapping("/pages/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deletePage(@PathVariable UUID id) {
+        pageService.delete(id);
     }
 
     // ---- Many items at once ----

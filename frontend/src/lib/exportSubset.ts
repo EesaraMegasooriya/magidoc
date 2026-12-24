@@ -1,7 +1,7 @@
 /* Export part of a collection (a folder, a request, or a multi-selection) as a complete MagiDoc file. */
-import type { ApiRequest, CollectionDetail, ExportCollection, ExportItem, Folder } from '../types';
+import type { ApiRequest, CollectionDetail, CollectionPage, ExportCollection, ExportItem, Folder } from '../types';
 import { toPostman } from './interchange';
-import { buildTree, type TreeNode } from './tree';
+import { buildTree, pagesInFolder, type TreeNode } from './tree';
 import { downloadJson, slug } from './utils';
 
 /**
@@ -26,6 +26,9 @@ export function requestItem(r: ApiRequest): ExportItem {
 
 const folderItem = (f: Folder, items: ExportItem[]): ExportItem => ({ type: 'folder', name: f.name, description: f.description ?? '', items });
 
+/** A document: its name and full text. */
+export const pageItem = (p: CollectionPage): ExportItem => ({ type: 'page', name: p.name, content: p.content });
+
 /**
  * A MagiDoc file containing the chosen folders (with everything inside) and requests. Their parent folders are kept
  * as the path around them, so merging the file back into the collection puts everything exactly where it was.
@@ -33,20 +36,29 @@ const folderItem = (f: Folder, items: ExportItem[]): ExportItem => ({ type: 'fol
  */
 export function exportSubset(
   detail: CollectionDetail,
-  pick: { folderIds?: string[]; requestIds?: string[] },
+  pick: { folderIds?: string[]; requestIds?: string[]; pageIds?: string[] },
   name: string,
 ): ExportCollection {
   const folders = new Set(pick.folderIds ?? []);
   const requests = new Set(pick.requestIds ?? []);
+  const chosenPages = new Set(pick.pageIds ?? []);
+  const pagesIn = (folderId: string | null) => pagesInFolder(detail.pages, folderId);
 
-  const keep = (nodes: TreeNode[], inChosenFolder: boolean): ExportItem[] =>
-    nodes.flatMap((n): ExportItem[] => {
-      if (n.type === 'request') return inChosenFolder || requests.has(n.request.id) ? [requestItem(n.request)] : [];
+  // Same order as the sidebar and the server export: folders, documents, requests.
+  const keep = (nodes: TreeNode[], folderId: string | null, inChosenFolder: boolean): ExportItem[] => {
+    const subFolders = nodes.flatMap((n): ExportItem[] => {
+      if (n.type !== 'folder') return [];
       const whole = inChosenFolder || folders.has(n.folder.id);
-      const children = keep(n.children, whole);
+      const children = keep(n.children, n.folder.id, whole);
       // A chosen folder is exported even when empty; other folders only as the path to something chosen.
       return whole || children.length ? [folderItem(n.folder, children)] : [];
     });
+    const docs = pagesIn(folderId).filter((p) => inChosenFolder || chosenPages.has(p.id)).map(pageItem);
+    const reqs = nodes.flatMap((n): ExportItem[] =>
+      n.type === 'request' && (inChosenFolder || requests.has(n.request.id)) ? [requestItem(n.request)] : [],
+    );
+    return [...subFolders, ...docs, ...reqs];
+  };
 
   const c = detail.collection;
   return {
@@ -55,29 +67,31 @@ export function exportSubset(
     description: c.description ?? '',
     variables: c.variables,
     auth: c.auth,
-    items: keep(buildTree(detail.folders, detail.requests), false),
+    items: keep(buildTree(detail.folders, detail.requests), null, false),
   };
 }
 
-export function countItems(items: ExportItem[]): { folders: number; requests: number } {
+export function countItems(items: ExportItem[]): { folders: number; requests: number; pages: number } {
   let folders = 0;
   let requests = 0;
+  let pages = 0;
   const walk = (list: ExportItem[]) => {
     for (const i of list) {
       if (i.type === 'folder') {
         folders++;
         walk(i.items ?? []);
-      } else requests++;
+      } else if (i.type === 'page') pages++;
+      else requests++;
     }
   };
   walk(items);
-  return { folders, requests };
+  return { folders, requests, pages };
 }
 
 /** Downloads part of a collection as a complete MagiDoc (or Postman v2.1) file. */
 export function downloadPart(
   detail: CollectionDetail,
-  pick: { folderIds?: string[]; requestIds?: string[] },
+  pick: { folderIds?: string[]; requestIds?: string[]; pageIds?: string[] },
   label: string,
   format: 'magidoc' | 'postman',
 ) {

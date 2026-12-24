@@ -1,15 +1,15 @@
 import clsx from 'clsx';
-import { ChevronRight, Folder as FolderIcon, Lock, Search } from 'lucide-react';
+import { ChevronRight, FileText, Folder as FolderIcon, Lock, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { CodeView, CopyButton, tryPrettyJson } from '../../components/CodeView';
 import { Markdown } from '../../components/Markdown';
 import { MethodPill, MethodText } from '../../components/MethodBadge';
 import { generateSnippet, SNIPPET_LANGS, type SnippetLang } from '../../lib/codegen';
 import { buildRequest, toDraft } from '../../lib/request';
-import { buildTree, type TreeNode } from '../../lib/tree';
+import { buildTree, pagesInFolder, type TreeNode } from '../../lib/tree';
 import { statusColor } from '../../lib/utils';
 import { buildScope } from '../../lib/variables';
-import type { ApiRequest, AuthConfig, CollectionDetail, KeyValue } from '../../types';
+import type { ApiRequest, AuthConfig, CollectionDetail, CollectionPage, KeyValue } from '../../types';
 
 const AUTH_LABEL: Record<string, string> = {
   bearer: 'Bearer token',
@@ -30,6 +30,11 @@ export function DocsView({ detail, workspaceName }: { detail: CollectionDetail; 
     const q = query.trim().toLowerCase();
     return !q || r.name.toLowerCase().includes(q) || r.url.toLowerCase().includes(q) || r.method.toLowerCase() === q;
   };
+  const pageMatches = (p: CollectionPage) => {
+    const q = query.trim().toLowerCase();
+    return !q || p.name.toLowerCase().includes(q) || p.content.toLowerCase().includes(q);
+  };
+  const pages = detail.pages ?? [];
 
   const scrollTo = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
@@ -52,7 +57,7 @@ export function DocsView({ detail, workspaceName }: { detail: CollectionDetail; 
           </div>
         </div>
         <nav className="flex-1 overflow-y-auto px-2 pb-6">
-          <NavNodes nodes={tree} depth={0} matches={matches} onPick={scrollTo} />
+          <NavNodes nodes={tree} folderId={null} pages={pages} depth={0} matches={matches} pageMatches={pageMatches} onPick={scrollTo} />
         </nav>
       </aside>
 
@@ -61,7 +66,7 @@ export function DocsView({ detail, workspaceName }: { detail: CollectionDetail; 
           <header id="docs-top" className="scroll-mt-6 border-b border-line pb-8">
             <h1 className="text-3xl font-bold tracking-tight">{collection.name}</h1>
             <p className="mt-2 text-sm text-muted">
-              {requests.length} endpoints · Updated {new Date(collection.updatedAt).toLocaleDateString()}
+              {requests.length} endpoints{pages.length > 0 && ` · ${pages.length} document${pages.length === 1 ? '' : 's'}`} · Updated {new Date(collection.updatedAt).toLocaleDateString()}
             </p>
             <Markdown className="mt-6">{collection.description}</Markdown>
             <AuthNote auth={collection.auth} prefix="This API uses" />
@@ -88,15 +93,33 @@ export function DocsView({ detail, workspaceName }: { detail: CollectionDetail; 
             ))}
           </div>
 
-          <DocNodes nodes={tree} matches={matches} detail={detail} scope={scope} lang={lang} />
-          {requests.length === 0 && <p className="py-16 text-center text-muted">This collection has no requests yet.</p>}
+          <DocNodes nodes={tree} folderId={null} matches={matches} pageMatches={pageMatches} detail={detail} scope={scope} lang={lang} />
+          {requests.length === 0 && pages.length === 0 && <p className="py-16 text-center text-muted">This collection has no requests yet.</p>}
         </div>
       </div>
     </div>
   );
 }
 
-function NavNodes({ nodes, depth, matches, onPick }: { nodes: TreeNode[]; depth: number; matches: (r: ApiRequest) => boolean; onPick: (id: string) => void }) {
+function NavNodes({
+  nodes,
+  folderId,
+  pages,
+  depth,
+  matches,
+  pageMatches,
+  onPick,
+}: {
+  nodes: TreeNode[];
+  folderId: string | null;
+  pages: CollectionPage[];
+  depth: number;
+  matches: (r: ApiRequest) => boolean;
+  pageMatches: (p: CollectionPage) => boolean;
+  onPick: (id: string) => void;
+}) {
+  const pad = { paddingLeft: 8 + depth * 12 };
+  // Folders, then documents, then requests — the sidebar order.
   return (
     <>
       {nodes.map((n) =>
@@ -105,18 +128,34 @@ function NavNodes({ nodes, depth, matches, onPick }: { nodes: TreeNode[]; depth:
             <button
               onClick={() => onPick(`folder-${n.folder.id}`)}
               className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs font-semibold uppercase tracking-wide text-muted hover:text-fg cursor-pointer"
-              style={{ paddingLeft: 8 + depth * 12 }}
+              style={pad}
             >
               <FolderIcon className="size-3.5" /> {n.folder.name}
             </button>
-            <NavNodes nodes={n.children} depth={depth + 1} matches={matches} onPick={onPick} />
+            <NavNodes nodes={n.children} folderId={n.folder.id} pages={pages} depth={depth + 1} matches={matches} pageMatches={pageMatches} onPick={onPick} />
           </div>
-        ) : matches(n.request) ? (
+        ) : null,
+      )}
+      {pagesInFolder(pages, folderId)
+        .filter(pageMatches)
+        .map((p) => (
+          <button
+            key={p.id}
+            onClick={() => onPick(`page-${p.id}`)}
+            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-muted hover:bg-panel-3 hover:text-fg cursor-pointer"
+            style={pad}
+          >
+            <span className="flex w-9 shrink-0"><FileText className="size-3.5 text-info" /></span>
+            <span className="truncate">{p.name}</span>
+          </button>
+        ))}
+      {nodes.map((n) =>
+        n.type === 'request' && matches(n.request) ? (
           <button
             key={n.request.id}
             onClick={() => onPick(`req-${n.request.id}`)}
             className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-muted hover:bg-panel-3 hover:text-fg cursor-pointer"
-            style={{ paddingLeft: 8 + depth * 12 }}
+            style={pad}
           >
             <MethodText method={n.request.method} className="w-9 shrink-0" />
             <span className="truncate">{n.request.name}</span>
@@ -127,7 +166,15 @@ function NavNodes({ nodes, depth, matches, onPick }: { nodes: TreeNode[]; depth:
   );
 }
 
-function DocNodes(props: { nodes: TreeNode[]; matches: (r: ApiRequest) => boolean; detail: CollectionDetail; scope: ReturnType<typeof buildScope>; lang: SnippetLang }) {
+function DocNodes(props: {
+  nodes: TreeNode[];
+  folderId: string | null;
+  matches: (r: ApiRequest) => boolean;
+  pageMatches: (p: CollectionPage) => boolean;
+  detail: CollectionDetail;
+  scope: ReturnType<typeof buildScope>;
+  lang: SnippetLang;
+}) {
   return (
     <>
       {props.nodes.map((n) =>
@@ -138,12 +185,22 @@ function DocNodes(props: { nodes: TreeNode[]; matches: (r: ApiRequest) => boolea
               <h2 className="text-xl font-bold text-fg">{n.folder.name}</h2>
             </div>
             <Markdown className="mt-3">{n.folder.description}</Markdown>
-            <DocNodes {...props} nodes={n.children} />
+            <DocNodes {...props} nodes={n.children} folderId={n.folder.id} />
           </section>
-        ) : props.matches(n.request) ? (
-          <Endpoint key={n.request.id} request={n.request} {...props} />
         ) : null,
       )}
+      {pagesInFolder(props.detail.pages, props.folderId)
+        .filter(props.pageMatches)
+        .map((p) => (
+          <article key={p.id} id={`page-${p.id}`} className="scroll-mt-16 border-b border-line py-10" data-doc-page={p.name}>
+            <div className="mb-4 flex items-center gap-2 text-info">
+              <FileText className="size-4" />
+              <h3 className="text-lg font-semibold text-fg">{p.name}</h3>
+            </div>
+            {p.content.trim() ? <Markdown>{p.content}</Markdown> : <p className="text-sm text-faint">This document is empty.</p>}
+          </article>
+        ))}
+      {props.nodes.map((n) => (n.type === 'request' && props.matches(n.request) ? <Endpoint key={n.request.id} request={n.request} {...props} /> : null))}
     </>
   );
 }

@@ -6,6 +6,7 @@ import {
   Copy,
   Download,
   FileChartColumn,
+  FileText,
   FilePlus2,
   Folder as FolderIcon,
   FolderOpen,
@@ -30,7 +31,10 @@ import {
   useCollections,
   useCreateCollection,
   useCreateFolder,
+  useCreatePage,
   useCreateRequest,
+  useDeletePage,
+  useSavePage,
   useDeleteCollection,
   useDeleteFolder,
   useDeleteRequest,
@@ -46,19 +50,19 @@ import { MethodText } from '../../components/MethodBadge';
 import { Button, EmptyState, IconButton, Menu, Spinner, type MenuItem } from '../../components/ui';
 import { errorMessage } from '../../lib/api';
 import { toPostman } from '../../lib/interchange';
-import { buildTree, descendantFolderIds, type TreeNode } from '../../lib/tree';
-import { downloadJson, slug } from '../../lib/utils';
+import { buildTree, descendantFolderIds, pagesInFolder, type TreeNode } from '../../lib/tree';
+import { downloadJson, downloadText, slug } from '../../lib/utils';
 import { downloadPart } from '../../lib/exportSubset';
 import { confirm, prompt } from '../../store/confirm';
 import { useWorkspaceStore, useWsState } from '../../store/workspace';
-import type { CollectionDetail, CollectionSummary } from '../../types';
+import type { CollectionDetail, CollectionPage, CollectionSummary } from '../../types';
 import toast from 'react-hot-toast';
 import { activatable } from '../../lib/a11y';
 import { useWs } from './context';
 import { ImportModal } from './ImportModal';
 import { useOrganize } from './OrganizeFolders';
 import { SelectionBar, SelectionContext, useGroupSame, useSelection, useSidebarSelection } from './SidebarSelection';
-import { folderKey, reqKey } from '../../lib/selection';
+import { folderKey, pageKey, reqKey } from '../../lib/selection';
 import { describeCounts, reportUrl, StatusIcon, StatusPicker, useStatusMenuItems } from './IntegrationStatus';
 import { countByFolder, INTEGRATION_STATUSES, STATUS_FILTER_LABEL, matchesStatus, statusOf, type StatusCounts, type StatusFilter } from '../../lib/integration';
 
@@ -204,6 +208,7 @@ function CollectionNode({ summary, filter, status }: { summary: CollectionSummar
   const update = useUpdateCollection(wsId);
   const createFolder = useCreateFolder(wsId);
   const createRequest = useCreateRequest(wsId);
+  const createPage = useCreatePage(wsId);
   const { drop, dragOver, isOver, onDragLeave } = useDropTarget(summary.id, null, detail);
   const [mergeOpen, setMergeOpen] = useState(false);
   const organize = useOrganize(detail);
@@ -224,6 +229,15 @@ function CollectionNode({ summary, filter, status }: { summary: CollectionSummar
     setOpen(true);
     createFolder.mutate({ collectionId: summary.id, name, parentId });
   };
+  const addPage = async (folderId: string | null) => {
+    const name = await prompt({ title: 'New document', label: 'Document name', placeholder: 'e.g. Registration flow', confirmText: 'Create' });
+    if (!name) return;
+    setOpen(true);
+    createPage.mutate(
+      { collectionId: summary.id, folderId, name },
+      { onSuccess: (pg) => openTab(wsId, { kind: 'page', id: pg.id, collectionId: pg.collectionId, title: pg.name }) },
+    );
+  };
   const doExport = async (format: 'magidoc' | 'postman') => {
     try {
       const data = await exportCollection(summary.id);
@@ -243,6 +257,7 @@ function CollectionNode({ summary, filter, status }: { summary: CollectionSummar
           'divider',
           { label: 'Add request', icon: <FilePlus2 />, onClick: () => addRequest(null) },
           { label: 'Add folder', icon: <FolderPlus />, onClick: () => addFolder(null) },
+          { label: 'Add document', icon: <FileText />, onClick: () => addPage(null) },
           {
             label: 'Rename',
             icon: <Pencil />,
@@ -320,11 +335,11 @@ function CollectionNode({ summary, filter, status }: { summary: CollectionSummar
               <span className="flex-1">{organize.names.length} items look like “Folder/Name”. Organize into folders</span>
             </button>
           )}
-          {detail && <TreeNodes nodes={tree} detail={detail} filter={filter} status={status} counts={folderCounts} depth={0} onAddRequest={addRequest} onAddFolder={addFolder} />}
-          {detail && filtering && tree.length > 0 && !tree.some((n) => matchesFilter(n, filter, status)) && (
+          {detail && <TreeNodes nodes={tree} folderId={null} detail={detail} filter={filter} status={status} counts={folderCounts} depth={0} onAddRequest={addRequest} onAddFolder={addFolder} onAddPage={addPage} />}
+          {detail && filtering && (tree.length > 0 || detail.pages.length > 0) && !tree.some((n) => matchesFilter(n, filter, status, detail.pages)) && !pagesInFolder(detail.pages, null).some((pg) => pageMatches(pg, filter, status)) && (
             <p className="py-1.5 pl-5 text-xs text-faint">No matching requests</p>
           )}
-          {detail && tree.length === 0 && (
+          {detail && tree.length === 0 && detail.pages.length === 0 && (
             <p className="py-1.5 pl-5 text-xs text-faint">
               Empty —{' '}
               {canEdit ? (
@@ -342,25 +357,60 @@ function CollectionNode({ summary, filter, status }: { summary: CollectionSummar
 }
 
 /** Text matches a request's name/URL or a folder's name; a status filter only ever matches requests. */
-function matchesFilter(node: TreeNode, filter: string, status: StatusFilter): boolean {
+/** Documents have no integration status, so they only show while no status filter is active. */
+function pageMatches(p: CollectionPage, filter: string, status: StatusFilter): boolean {
+  return status === 'ALL' && (!filter || p.name.toLowerCase().includes(filter));
+}
+
+/** Text matches a request's name/URL, a document's name or a folder's name; a status filter only matches requests. */
+function matchesFilter(node: TreeNode, filter: string, status: StatusFilter, pages: CollectionPage[] = []): boolean {
   if (!filter && status === 'ALL') return true;
   if (node.type === 'request') {
     const r = node.request;
     return matchesStatus(r, status) && (!filter || r.name.toLowerCase().includes(filter) || r.url.toLowerCase().includes(filter));
   }
   if (status === 'ALL' && node.folder.name.toLowerCase().includes(filter)) return true;
-  return node.children.some((c) => matchesFilter(c, filter, status));
+  if (pages.some((p) => p.folderId === node.folder.id && pageMatches(p, filter, status))) return true;
+  return node.children.some((c) => matchesFilter(c, filter, status, pages));
 }
 
-function TreeNodes(props: { nodes: TreeNode[]; detail: CollectionDetail; filter: string; status: StatusFilter; counts: Map<string, StatusCounts> | null; depth: number; onAddRequest: (f: string | null) => void; onAddFolder: (f: string | null) => void }) {
+function TreeNodes(props: {
+  nodes: TreeNode[];
+  /** The folder these nodes are in (null = top of the collection); its documents are listed here too. */
+  folderId: string | null;
+  detail: CollectionDetail;
+  filter: string;
+  status: StatusFilter;
+  counts: Map<string, StatusCounts> | null;
+  depth: number;
+  onAddRequest: (f: string | null) => void;
+  onAddFolder: (f: string | null) => void;
+  onAddPage: (f: string | null) => void;
+}) {
+  const visible = (n: TreeNode) => matchesFilter(n, props.filter, props.status, props.detail.pages);
+  // Folders first, then documents, then requests.
   return (
     <>
       {/* Non-matching items are hidden, not removed, so folders keep their open/closed state when a filter is cleared. */}
-      {props.nodes.map((n) => (
-        <div key={n.type === 'folder' ? n.folder.id : n.request.id} hidden={!matchesFilter(n, props.filter, props.status)}>
-          {n.type === 'folder' ? <FolderNode node={n} {...props} /> : <RequestNode node={n} detail={props.detail} />}
+      {props.nodes.map((n) =>
+        n.type === 'folder' ? (
+          <div key={n.folder.id} hidden={!visible(n)}>
+            <FolderNode node={n} {...props} />
+          </div>
+        ) : null,
+      )}
+      {pagesInFolder(props.detail.pages, props.folderId).map((pg) => (
+        <div key={pg.id} hidden={!pageMatches(pg, props.filter, props.status)}>
+          <PageNode page={pg} detail={props.detail} />
         </div>
       ))}
+      {props.nodes.map((n) =>
+        n.type === 'request' ? (
+          <div key={n.request.id} hidden={!visible(n)}>
+            <RequestNode node={n} detail={props.detail} />
+          </div>
+        ) : null,
+      )}
     </>
   );
 }
@@ -386,6 +436,7 @@ function FolderNode({ node, ...props }: { node: Extract<TreeNode, { type: 'folde
     ? [
         { label: 'Add request', icon: <FilePlus2 />, onClick: () => { setOpen(true); props.onAddRequest(f.id); } },
         { label: 'Add folder', icon: <FolderPlus />, onClick: () => { setOpen(true); props.onAddFolder(f.id); } },
+        { label: 'Add document', icon: <FileText />, onClick: () => { setOpen(true); props.onAddPage(f.id); } },
         {
           label: 'Rename',
           icon: <Pencil />,
@@ -449,8 +500,8 @@ function FolderNode({ node, ...props }: { node: Extract<TreeNode, { type: 'folde
       </div>
       {expanded && (
         <div className="ml-3 border-l border-line pl-1">
-          <TreeNodes {...props} nodes={node.children} depth={props.depth + 1} />
-          {node.children.length === 0 && <p className="py-1 pl-5 text-xs text-faint">Empty folder</p>}
+          <TreeNodes {...props} nodes={node.children} folderId={f.id} depth={props.depth + 1} />
+          {node.children.length === 0 && pagesInFolder(props.detail.pages, f.id).length === 0 && <p className="py-1 pl-5 text-xs text-faint">Empty folder</p>}
         </div>
       )}
     </div>
@@ -559,6 +610,86 @@ function RequestNode({ node, detail }: { node: Extract<TreeNode, { type: 'reques
         items={items}
         trigger={(openMenu) => (
           <button onClick={openMenu} className="rounded p-0.5 text-muted opacity-0 transition-opacity hover:text-fg group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 cursor-pointer" aria-label="Request actions">
+            <MoreHorizontal className="size-3.5" />
+          </button>
+        )}
+      />
+    </div>
+  );
+}
+
+/** A document row: opens in its own tab; selectable with Shift / Cmd-Ctrl like requests. */
+function PageNode({ page, detail }: { page: CollectionPage; detail: CollectionDetail }) {
+  const { wsId, canEdit } = useWs();
+  const selection = useSelection();
+  const selKey = pageKey(page.id);
+  const selected = selection.isSelected(selKey);
+  const { active } = useWsState(wsId);
+  const openTab = useWorkspaceStore((s) => s.openTab);
+  const closeTabsWhere = useWorkspaceStore((s) => s.closeTabsWhere);
+  const renameTab = useWorkspaceStore((s) => s.renameTab);
+  const save = useSavePage(wsId);
+  const del = useDeletePage(wsId);
+  const isActive = active === `page:${page.id}`;
+  const open = () => openTab(wsId, { kind: 'page', id: page.id, collectionId: page.collectionId, title: page.name });
+
+  const items: (MenuItem | 'divider')[] = [
+    { label: 'Open', icon: <FileText />, onClick: open },
+    { label: 'Download as Markdown (.md)', icon: <Download />, onClick: () => downloadText(`${slug(page.name) || 'document'}.md`, page.content, 'text/markdown;charset=utf-8') },
+    ...exportMenu((format) => downloadPart(detail, { pageIds: [page.id] }, page.name, format), 'document').slice(0, 1),
+    ...(canEdit
+      ? ([
+          'divider',
+          {
+            label: 'Rename',
+            icon: <Pencil />,
+            onClick: async () => {
+              const name = await prompt({ title: 'Rename document', initial: page.name });
+              if (!name || name === page.name) return;
+              save.mutate(
+                { id: page.id, collectionId: page.collectionId, name, version: page.version },
+                {
+                  onSuccess: (saved) => renameTab(wsId, `page:${page.id}`, saved.name),
+                  onError: () => toast.error('A teammate just changed this document. Try renaming again.'),
+                },
+              );
+            },
+          },
+          {
+            label: 'Delete',
+            icon: <Trash2 />,
+            danger: true,
+            onClick: async () => {
+              if (await confirm({ title: `Delete “${page.name}”?`, message: 'It will be removed for everyone in this workspace.', confirmText: 'Delete', danger: true }))
+                del.mutate({ id: page.id, collectionId: page.collectionId }, { onSuccess: () => closeTabsWhere(wsId, (t) => t.id === page.id) });
+            },
+          },
+        ] as (MenuItem | 'divider')[])
+      : []),
+  ];
+
+  return (
+    <div
+      data-select-key={selKey}
+      data-selected={selected || undefined}
+      onMouseDown={noTextSelect}
+      onClick={(e) => {
+        if (!selection.handleClick(e, page.collectionId, selKey)) open();
+      }}
+      {...activatable(open, `Document ${page.name}`)}
+      className={clsx(
+        'group flex h-7 cursor-pointer items-center gap-2 rounded-md pl-5 pr-1 text-[13px] transition',
+        selected ? 'bg-accent/15 text-fg ring-1 ring-inset ring-accent/40' : isActive ? 'bg-accent-soft text-fg' : 'text-muted hover:bg-panel-3 hover:text-fg',
+      )}
+    >
+      <span className="flex w-8 shrink-0" aria-hidden="true"><FileText className="size-3.5 text-info" /></span>
+      <span className="flex-1 truncate" title={page.name}>{page.name}</span>
+      <Menu
+        align="right"
+        width={240}
+        items={items}
+        trigger={(openMenu) => (
+          <button onClick={openMenu} className="rounded p-0.5 text-muted opacity-0 transition-opacity hover:text-fg group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 cursor-pointer" aria-label="Document actions">
             <MoreHorizontal className="size-3.5" />
           </button>
         )}

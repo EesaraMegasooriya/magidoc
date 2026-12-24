@@ -37,12 +37,13 @@ public class CollectionSnapshotService {
 
     /** Restore points kept per collection; older ones are removed automatically. */
     static final int KEEP = 25;
-    private static final int DATA_VERSION = 1;
+    private static final int DATA_VERSION = 2; // 2: documents (pages) included
 
     private final CollectionSnapshotRepository snapshots;
     private final ApiCollectionRepository collections;
     private final FolderRepository folders;
     private final ApiRequestRepository requests;
+    private final CollectionPageRepository pages;
     private final WorkspaceAccessService access;
     private final UserRepository users;
     private final JsonSupport json;
@@ -50,8 +51,12 @@ public class CollectionSnapshotService {
     private final EntityManager em;
     private final ActivityService activity;
 
+    /** pages is null in restore points saved before documents existed: restoring those leaves documents alone. */
     record SnapshotData(int version, String name, String description, String variables, String auth,
-                        List<FolderSnap> folders, List<RequestSnap> requests) {
+                        List<FolderSnap> folders, List<RequestSnap> requests, List<PageSnap> pages) {
+    }
+
+    record PageSnap(UUID id, UUID folderId, String name, String content, int sortOrder) {
     }
 
     record FolderSnap(UUID id, UUID parentId, String name, String description, int sortOrder) {
@@ -76,7 +81,9 @@ public class CollectionSnapshotService {
                         f.getSortOrder())).toList(),
                 rs.stream().map(r -> new RequestSnap(r.getId(), r.getFolderId(), r.getName(), r.getMethod(), r.getUrl(),
                         r.getDescription(), r.getHeaders(), r.getQueryParams(), r.getBody(), r.getAuth(), r.getExamples(),
-                        r.getSortOrder(), r.getIntegrationStatus() == null ? null : r.getIntegrationStatus().name())).toList());
+                        r.getSortOrder(), r.getIntegrationStatus() == null ? null : r.getIntegrationStatus().name())).toList(),
+                pages.findByCollectionIdOrderBySortOrderAscCreatedAtAsc(c.getId()).stream().map(p -> new PageSnap(p.getId(),
+                        p.getFolderId(), p.getName(), p.getContent(), p.getSortOrder())).toList());
 
         CollectionSnapshot s = new CollectionSnapshot();
         s.setCollectionId(c.getId());
@@ -193,6 +200,28 @@ public class CollectionSnapshotService {
         }
         for (UUID id : currentRequests) {
             if (!snapRequests.contains(id)) jdbc.update("DELETE FROM api_requests WHERE id = ?", id);
+        }
+        if (data.pages() != null) {
+            Set<UUID> currentPages = new HashSet<>(jdbc.queryForList(
+                    "SELECT id FROM collection_pages WHERE collection_id = ?", UUID.class, collectionId));
+            Set<UUID> snapPages = new HashSet<>();
+            UUID me = SecurityUtils.currentUserId();
+            for (PageSnap p : data.pages()) {
+                snapPages.add(p.id());
+                if (currentPages.contains(p.id())) {
+                    // Bump the version so an editor open on the old text sees that it changed.
+                    jdbc.update("UPDATE collection_pages SET folder_id = ?, name = ?, content = ?, sort_order = ?, "
+                                    + "version = version + 1, updated_by = ?, updated_at = ? WHERE id = ?",
+                            p.folderId(), p.name(), p.content(), p.sortOrder(), me, now, p.id());
+                } else {
+                    jdbc.update("INSERT INTO collection_pages (id, collection_id, folder_id, name, content, sort_order, version, "
+                                    + "created_by, updated_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)",
+                            p.id(), collectionId, p.folderId(), p.name(), p.content(), p.sortOrder(), me, me, now, now);
+                }
+            }
+            for (UUID id : currentPages) {
+                if (!snapPages.contains(id)) jdbc.update("DELETE FROM collection_pages WHERE id = ?", id);
+            }
         }
         for (UUID id : currentFolders) {
             if (!snapFolders.contains(id)) jdbc.update("DELETE FROM folders WHERE id = ?", id);

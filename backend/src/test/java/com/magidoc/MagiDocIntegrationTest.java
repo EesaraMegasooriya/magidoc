@@ -517,6 +517,102 @@ class MagiDocIntegrationTest {
         call(post("/api/collections/" + colId + "/group-same-names"), viewer, null, 403);
     }
 
+    @Test
+    void documentsLiveInTheTreeAndTravelWithEveryFeature() throws Exception {
+        String token = register("Dee", "dee-" + UUID.randomUUID().toString().substring(0, 8) + "@example.com");
+        String wsId = call(post("/api/workspaces"), token, "{\"name\":\"Docs\"}", 201).get("id").asText();
+        String colId = call(post("/api/workspaces/" + wsId + "/collections/import"), token, """
+                {"magidoc":"1.0","name":"API","items":[
+                  {"type":"folder","name":"Documents","items":[]},
+                  {"type":"folder","name":"Auth","items":[{"type":"request","name":"Login","method":"POST","url":"/login"}]}]}
+                """, 201).get("id").asText();
+        JsonNode d = call(get("/api/collections/" + colId), token, null, 200);
+        String docsFolder = folderId(d, "Documents");
+        String authFolder = folderId(d, "Auth");
+        assertThat(d.get("pages")).isEmpty();
+
+        // Create (in a folder and at the top), then edit with conflict protection
+        JsonNode guide = call(post("/api/collections/" + colId + "/pages"), token,
+                "{\"name\":\"Getting started\",\"folderId\":\"" + docsFolder + "\",\"content\":\"# Hello\"}", 201);
+        String guideId = guide.get("id").asText();
+        assertThat(guide.get("version").asLong()).isZero();
+        assertThat(guide.get("updatedByName").asText()).isEqualTo("Dee");
+        call(post("/api/collections/" + colId + "/pages"), token, "{\"name\":\"Changelog\"}", 201);
+        call(post("/api/collections/" + colId + "/pages"), token, "{\"name\":\"\"}", 400);
+        call(post("/api/collections/" + colId + "/pages"), token, "{\"name\":\"x\",\"folderId\":\"" + UUID.randomUUID() + "\"}", 400);
+        JsonNode saved = call(put("/api/pages/" + guideId), token, "{\"content\":\"# Hello v2\",\"version\":0}", 200);
+        assertThat(saved.get("version").asLong()).isEqualTo(1);
+        call(put("/api/pages/" + guideId), token, "{\"content\":\"stale\",\"version\":0}", 409);   // someone saved first
+        call(put("/api/pages/" + guideId), token, "{\"name\":\"  \",\"version\":1}", 400);
+        d = call(get("/api/collections/" + colId), token, null, 200);
+        assertThat(d.get("pages")).hasSize(2);
+        assertThat(pageContent(d, "Getting started")).isEqualTo("# Hello v2");
+
+        // Export → the documents are in the file; duplicate copies them; public docs show them
+        JsonNode exported = call(get("/api/collections/" + colId + "/export"), token, null, 200);
+        assertThat(exported.toString()).contains("\"type\":\"page\"", "\"name\":\"Getting started\"", "\"content\":\"# Hello v2\"");
+        String copyId = call(post("/api/collections/" + colId + "/duplicate"), token, null, 201).get("id").asText();
+        assertThat(pageContent(call(get("/api/collections/" + copyId), token, null, 200), "Getting started")).isEqualTo("# Hello v2");
+        JsonNode share = call(post("/api/collections/" + colId + "/shares"), token, "{}", 201);
+        JsonNode pub = call(get("/api/public/docs/" + share.get("token").asText()), null, null, 200);
+        assertThat(pub.get("detail").get("pages")).hasSize(2);
+
+        // Merging the same export changes nothing; a changed document is updated in place, a new one added
+        JsonNode same = call(post("/api/collections/" + colId + "/merge"), token, "{\"collections\":[" + exported + "]}", 200);
+        assertThat(same.get("pagesAdded").asInt() + same.get("pagesUpdated").asInt()).isZero();
+        assertThat(same.get("restorePointId").isNull()).isTrue();
+        String changed = exported.toString().replace("# Hello v2", "# Hello v3")
+                .replace("\"items\":[{\"type\":\"folder\",\"name\":\"Documents\"",
+                        "\"items\":[{\"type\":\"page\",\"name\":\"FAQ\",\"content\":\"Q&A\"},{\"type\":\"folder\",\"name\":\"Documents\"");
+        JsonNode merged = call(post("/api/collections/" + colId + "/merge"), token, "{\"collections\":[" + changed + "]}", 200);
+        assertThat(merged.get("pagesUpdated").asInt()).isEqualTo(1);
+        assertThat(merged.get("pagesAdded").asInt()).isEqualTo(1);
+        d = call(get("/api/collections/" + colId), token, null, 200);
+        assertThat(pageId(d, "Getting started")).isEqualTo(guideId);                 // same document, new text
+        assertThat(pageContent(d, "Getting started")).isEqualTo("# Hello v3");
+        assertThat(d.get("pages")).hasSize(3);
+
+        // Bulk: move the guide into Auth, then delete Auth (the guide goes with it), then roll back
+        JsonNode moved = call(post("/api/collections/" + colId + "/bulk-move"), token,
+                "{\"pageIds\":[\"" + guideId + "\"],\"targetFolderId\":\"" + authFolder + "\"}", 200);
+        assertThat(moved.get("pages").asInt()).isEqualTo(1);
+        JsonNode before = call(get("/api/collections/" + colId), token, null, 200);
+        JsonNode deleted = call(post("/api/collections/" + colId + "/bulk-delete"), token, "{\"folderIds\":[\"" + authFolder + "\"]}", 200);
+        assertThat(deleted.get("pages").asInt()).isEqualTo(1);
+        assertThat(deleted.get("requests").asInt()).isEqualTo(1);
+        assertThat(call(get("/api/collections/" + colId), token, null, 200).get("pages")).hasSize(2);
+        call(post("/api/collections/" + colId + "/snapshots/" + deleted.get("restorePointId").asText() + "/restore"), token, null, 200);
+        JsonNode restored = call(get("/api/collections/" + colId), token, null, 200);
+        assertThat(restored.get("pages")).hasSize(3);
+        assertThat(pageId(restored, "Getting started")).isEqualTo(guideId);
+        assertThat(pageContent(restored, "Getting started")).isEqualTo("# Hello v3");
+        for (JsonNode p : restored.get("pages")) {
+            if (p.get("id").asText().equals(guideId)) assertThat(p.get("folderId").asText()).isEqualTo(authFolder);
+        }
+        assertThat(tree(restored)).isEqualTo(tree(before));
+
+        // Viewers can read but not change documents
+        String code = call(post("/api/workspaces/" + wsId + "/join-code"), token, "{\"role\":\"VIEWER\"}", 200).get("code").asText();
+        String viewer = register("Vin", "vin-" + UUID.randomUUID().toString().substring(0, 8) + "@example.com");
+        call(post("/api/workspaces/join"), viewer, "{\"code\":\"" + code + "\"}", 200);
+        assertThat(call(get("/api/collections/" + colId), viewer, null, 200).get("pages")).hasSize(3);
+        call(post("/api/collections/" + colId + "/pages"), viewer, "{\"name\":\"Nope\"}", 403);
+        call(put("/api/pages/" + guideId), viewer, "{\"content\":\"x\",\"version\":99}", 403);
+        call(delete("/api/pages/" + guideId), viewer, null, 403);
+        call(delete("/api/pages/" + guideId), token, null, 204);
+        call(delete("/api/pages/" + guideId), token, null, 404);
+    }
+
+    private static String pageContent(JsonNode detail, String name) {
+        for (JsonNode p : detail.get("pages")) if (p.get("name").asText().equals(name)) return p.get("content").asText();
+        throw new AssertionError("no document " + name);
+    }
+
+    private static String pageId(JsonNode detail, String name) {
+        for (JsonNode p : detail.get("pages")) if (p.get("name").asText().equals(name)) return p.get("id").asText();
+        throw new AssertionError("no document " + name);
+    }
+
     private static String folderId(JsonNode detail, String name) {
         for (JsonNode f : detail.get("folders")) if (f.get("name").asText().equals(name)) return f.get("id").asText();
         throw new AssertionError("no folder " + name);

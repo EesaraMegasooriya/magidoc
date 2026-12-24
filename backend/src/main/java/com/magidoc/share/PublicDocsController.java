@@ -59,7 +59,7 @@ public class PublicDocsController {
                 .toList();
 
         String wsName = workspaces.findById(c.getWorkspaceId()).map(Workspace::getName).orElse("");
-        return new PublicDocs(wsName, new CollectionDetail(safeCollection, raw.folders(), safeRequests));
+        return new PublicDocs(wsName, new CollectionDetail(safeCollection, raw.folders(), safeRequests, raw.pages()));
     }
 
     private JsonNode maskVariables(JsonNode vars) {

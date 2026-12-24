@@ -133,6 +133,22 @@ export interface CollectionDetail {
   collection: Collection;
   folders: Folder[];
   requests: ApiRequest[];
+  /** Documents (Markdown pages) in the collection tree. */
+  pages: CollectionPage[];
+}
+
+/** A document: Markdown text that lives in the collection tree next to requests. */
+export interface CollectionPage {
+  id: string;
+  collectionId: string;
+  folderId: string | null;
+  name: string;
+  content: string;
+  sortOrder: number;
+  /** For conflict-safe saving: send back the version you started editing. */
+  version: number;
+  updatedAt: string;
+  updatedByName: string | null;
 }
 
 export interface Environment {
@@ -230,6 +246,8 @@ export interface MergeResult {
   dryRun: boolean;
   /** Restore point taken before the merge (null for a preview or when nothing changed). */
   restorePointId: string | null;
+  pagesAdded: number;
+  pagesUpdated: number;
 }
 
 /** A saved copy of a collection that it can be rolled back to. */
@@ -347,7 +365,9 @@ export interface Activity {
 }
 
 export interface ExportItem {
-  type: 'folder' | 'request';
+  type: 'folder' | 'request' | 'page';
+  /** Document text (type "page"). */
+  content?: string;
   name: string;
   description?: string | null;
   method?: string;

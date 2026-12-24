@@ -1,10 +1,25 @@
 import { useId } from 'react';
 import clsx from 'clsx';
+import { isHolidaySeason } from '../lib/season';
 
-export function LogoMark({ size = 32, className }: { size?: number; className?: string }) {
+/**
+ * The MagiDoc mark. During the holiday season it wears a small Santa hat (festive=false keeps it plain, e.g. for
+ * printed reports and public docs).
+ */
+export function LogoMark({ size = 32, className, festive = true }: { size?: number; className?: string; festive?: boolean }) {
   const id = useId().replace(/:/g, '');
+  const hat = festive && isHolidaySeason();
   return (
-    <svg width={size} height={size} viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 64 64"
+      fill="none"
+      className={className}
+      aria-hidden="true"
+      style={hat ? { overflow: 'visible' } : undefined}
+      data-festive={hat || undefined}
+    >
       <defs>
         <linearGradient id={`${id}-bg`} x1="4" y1="2" x2="60" y2="62" gradientUnits="userSpaceOnUse">
           <stop offset="0" stopColor="#A855F7" />
@@ -45,14 +60,23 @@ export function LogoMark({ size = 32, className }: { size?: number; className?: 
         fill="#fff"
         fillOpacity=".9"
       />
+      {hat && (
+        // Santa hat resting on the top-left corner, its tip flopping over to the right.
+        <g transform="rotate(-16 22 12)">
+          <path d="M5 16 C 9 3, 22 -7, 38 -3 C 42 -2, 43 3, 40 6 C 37 3, 33 3, 31 7 L 33 16 Z" fill="#E11D48" />
+          <path d="M9 9 C 15 1, 24 -4, 35 -2" stroke="#BE123C" strokeWidth="1.5" strokeLinecap="round" fill="none" opacity=".6" />
+          <rect x="2" y="13" width="34" height="8" rx="4" fill="#fff" />
+          <circle cx="41" cy="7" r="4.5" fill="#fff" />
+        </g>
+      )}
     </svg>
   );
 }
 
-export function Logo({ size = 30, className, showText = true }: { size?: number; className?: string; showText?: boolean }) {
+export function Logo({ size = 30, className, showText = true, festive = true }: { size?: number; className?: string; showText?: boolean; festive?: boolean }) {
   return (
     <span className={clsx('inline-flex items-center gap-2.5 select-none', className)}>
-      <LogoMark size={size} />
+      <LogoMark size={size} festive={festive} />
       {showText && (
         <span className="font-extrabold tracking-tight" style={{ fontSize: size * 0.62 }}>
           <span className="text-fg">Magi</span>

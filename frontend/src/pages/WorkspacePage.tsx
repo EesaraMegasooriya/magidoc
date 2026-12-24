@@ -20,6 +20,7 @@ import { SavedRequestTab, ScratchTab } from '../features/workspace/RequestTabs';
 import { SettingsView } from '../features/workspace/SettingsView';
 import { SnippetsPanel } from '../features/workspace/SnippetsPanel';
 import { SnippetView } from '../features/workspace/SnippetView';
+import { PageView } from '../features/workspace/PageView';
 import { TabBar, useNewScratch } from '../features/workspace/TabBar';
 import { WebSocketsPanel } from '../features/workspace/WebSocketsPanel';
 import { WebSocketView } from '../features/workspace/WebSocketView';
@@ -330,6 +331,8 @@ function ActiveTab({ onImport, onSearch }: { onImport: () => void; onSearch: () 
       return <WebSocketView key={tab.key} tab={tab} />;
     case 'snippet':
       return <SnippetView key={tab.key} tab={tab} />;
+    case 'page':
+      return <PageView key={tab.key} tab={tab} />;
     case 'settings':
       return <SettingsView />;
   }

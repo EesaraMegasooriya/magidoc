@@ -22,15 +22,18 @@ export function CodeTextarea({
   readOnly,
   placeholder,
   className,
+  'aria-label': ariaLabel,
 }: {
   value: string;
   onChange: (v: string) => void;
   readOnly?: boolean;
   placeholder?: string;
   className?: string;
+  'aria-label'?: string;
 }) {
   return (
     <textarea
+      aria-label={ariaLabel}
       value={value}
       readOnly={readOnly}
       spellCheck={false}

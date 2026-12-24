@@ -22,7 +22,7 @@ export function PublicDocsPage() {
     <div className="flex h-full flex-col">
       <header className="flex h-13 shrink-0 items-center justify-between gap-3 border-b border-line bg-panel px-4">
         <Link to="/">
-          <Logo size={26} />
+          <Logo size={26} festive={false} />
         </Link>
         <div className="flex items-center gap-2">
           <span className="hidden rounded-full bg-accent-soft px-2.5 py-1 text-xs font-medium text-accent-fg sm:inline">Public documentation</span>

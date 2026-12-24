@@ -4,6 +4,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useCreateWorkspace, useRecoveryStatus, useTeams, useWorkspaces } from '../api/hooks';
 import { SecurityModal } from '../components/SecurityModal';
 import { AppHeader } from '../components/AppHeader';
+import { Snowfall, SnowToggle } from '../components/Snowfall';
+import { isHolidaySeason } from '../lib/season';
 import { JoinWorkspaceModal } from '../components/JoinWorkspaceModal';
 import { Button, EmptyState, Field, Input, Modal, PageHeader, RoleBadge, SearchInput, Skeleton, Textarea } from '../components/ui';
 import { timeAgo } from '../lib/utils';
@@ -27,10 +29,17 @@ export function DashboardPage() {
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="relative flex h-full flex-col">
+      <Snowfall />
+      <div className="relative z-10 flex min-h-0 flex-1 flex-col">
       <AppHeader />
       <main className="flex-1 overflow-y-auto">
         <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:py-10">
+          {isHolidaySeason() && (
+            <p className="mb-3 inline-flex items-center gap-2 rounded-full border border-line bg-panel px-3 py-1 text-xs font-medium text-muted" data-holiday-greeting>
+              <span aria-hidden="true">🎄</span> Happy holidays from MagiDoc
+            </p>
+          )}
           <PageHeader
             title={`${greeting}, ${user?.name?.split(' ')[0] ?? 'there'}`}
             description="Pick a workspace to design, test and document your APIs."
@@ -142,6 +151,8 @@ export function DashboardPage() {
           )}
         </div>
       </main>
+      </div>
+      <SnowToggle />
       {creating && <CreateWorkspaceModal onClose={() => setCreating(false)} />}
       {joining && <JoinWorkspaceModal onClose={() => setJoining(false)} />}
       {securityOpen && <SecurityModal onClose={() => setSecurityOpen(false)} />}

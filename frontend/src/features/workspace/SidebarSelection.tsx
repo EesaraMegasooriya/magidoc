@@ -116,18 +116,23 @@ export function SelectionBar() {
   const [moving, setMoving] = useState(false);
 
   const summary = useMemo(() => (detail ? summarize(detail, sel.keys) : null), [detail, sel.keys]);
-  const count = summary ? summary.requestIds.length + summary.folderIds.length : 0;
+  const count = summary ? summary.requestIds.length + summary.folderIds.length + summary.pageIds.length : 0;
   if (!sel.collectionId || !detail || !summary || count === 0) return null;
 
-  const what = [summary.requestIds.length && plural(summary.requestIds.length, 'request'), summary.folderIds.length && plural(summary.folderIds.length, 'folder')]
+  const what = [
+    summary.requestIds.length && plural(summary.requestIds.length, 'request'),
+    summary.pageIds.length && plural(summary.pageIds.length, 'document'),
+    summary.folderIds.length && plural(summary.folderIds.length, 'folder'),
+  ]
     .filter(Boolean)
     .join(', ');
 
   const remove = async () => {
     const extra =
-      summary.nestedRequests + summary.nestedFolders > 0
+      summary.nestedRequests + summary.nestedFolders + summary.nestedPages > 0
         ? ` The selected folders' contents go too: ${[
             summary.nestedRequests && plural(summary.nestedRequests, 'request'),
+            summary.nestedPages && plural(summary.nestedPages, 'document'),
             summary.nestedFolders && plural(summary.nestedFolders, 'sub-folder'),
           ]
             .filter(Boolean)
@@ -140,9 +145,9 @@ export function SelectionBar() {
       danger: true,
     });
     if (!ok) return;
-    const removed = summary.removedRequestIds;
+    const removed = new Set([...summary.removedRequestIds, ...summary.removedPageIds]);
     bulkDelete.mutate(
-      { collectionId: detail.collection.id, requestIds: summary.requestIds, folderIds: summary.folderIds },
+      { collectionId: detail.collection.id, requestIds: summary.requestIds, folderIds: summary.folderIds, pageIds: summary.pageIds },
       {
         onSuccess: () => {
           closeTabsWhere(wsId, (t) => removed.has(t.id));
@@ -168,7 +173,7 @@ export function SelectionBar() {
         </Button>
         <IconButton
           label="Export selected as JSON"
-          onClick={() => downloadPart(detail, { folderIds: summary.folderIds, requestIds: summary.requestIds }, `${count} selected`, 'magidoc')}
+          onClick={() => downloadPart(detail, { folderIds: summary.folderIds, requestIds: summary.requestIds, pageIds: summary.pageIds }, `${count} selected`, 'magidoc')}
         >
           <Download className="size-3.5" />
         </IconButton>
@@ -192,12 +197,18 @@ function MoveDialog({ onClose }: { onClose: () => void }) {
   if (!detail) return null;
   const summary = summarize(detail, sel.keys);
   const targets = moveTargets(detail, summary.folderIds);
-  const count = summary.requestIds.length + summary.folderIds.length;
+  const count = summary.requestIds.length + summary.folderIds.length + summary.pageIds.length;
 
   const submit = () => {
     if (!target) return;
     move.mutate(
-      { collectionId: detail.collection.id, requestIds: summary.requestIds, folderIds: summary.folderIds, targetFolderId: target === ROOT ? null : target },
+      {
+        collectionId: detail.collection.id,
+        requestIds: summary.requestIds,
+        folderIds: summary.folderIds,
+        pageIds: summary.pageIds,
+        targetFolderId: target === ROOT ? null : target,
+      },
       {
         onSuccess: () => {
           sel.clear();

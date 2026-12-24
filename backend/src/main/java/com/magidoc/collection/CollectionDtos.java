@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 import java.time.Instant;
@@ -34,7 +35,21 @@ public final class CollectionDtos {
                              IntegrationStatus integrationStatus) {
     }
 
-    public record CollectionDetail(CollectionDto collection, List<FolderDto> folders, List<RequestDto> requests) {
+    public record CollectionDetail(CollectionDto collection, List<FolderDto> folders, List<RequestDto> requests,
+                                   List<PageDto> pages) {
+    }
+
+    /** A document: Markdown text in the collection tree. version is for conflict-safe saving. */
+    public record PageDto(UUID id, UUID collectionId, UUID folderId, String name, String content, int sortOrder,
+                          long version, Instant updatedAt, String updatedByName) {
+    }
+
+    public record CreatePage(@NotBlank @Size(max = 200) String name, UUID folderId, @Size(max = 500_000) String content) {
+    }
+
+    /** version must be the version the client last saw; a mismatch means someone else saved first (409). */
+    public record UpdatePage(@Size(min = 1, max = 200) String name, @Size(max = 500_000) String content,
+                             @NotNull Long version) {
     }
 
     public record CreateCollection(@NotBlank @Size(max = 150) String name, String description) {
@@ -80,22 +95,23 @@ public final class CollectionDtos {
      * restorePointId is the automatic restore point taken before the merge (null for a dry run or a no-op).
      */
     public record MergeResult(CollectionDto collection, int requestsAdded, int requestsUpdated, int requestsUnchanged,
-                              int foldersAdded, boolean dryRun, UUID restorePointId) {
+                              int foldersAdded, boolean dryRun, UUID restorePointId, int pagesAdded, int pagesUpdated) {
     }
 
     /** Move a multi-selection into a folder (targetFolderId null = top of the collection). */
     public record BulkMove(@Size(max = 2000) List<UUID> requestIds, @Size(max = 2000) List<UUID> folderIds,
-                           UUID targetFolderId) {
+                           UUID targetFolderId, @Size(max = 2000) List<UUID> pageIds) {
     }
 
-    public record BulkDelete(@Size(max = 2000) List<UUID> requestIds, @Size(max = 2000) List<UUID> folderIds) {
+    public record BulkDelete(@Size(max = 2000) List<UUID> requestIds, @Size(max = 2000) List<UUID> folderIds,
+                             @Size(max = 2000) List<UUID> pageIds) {
     }
 
     /**
      * requests/folders: how many were moved or deleted (deletes include folder contents; insideFolders = requests that
      * went with a deleted folder). restorePointId is null when nothing changed.
      */
-    public record BulkResult(int requests, int folders, int insideFolders, UUID restorePointId) {
+    public record BulkResult(int requests, int folders, int insideFolders, UUID restorePointId, int pages) {
     }
 
     /** groups: names that had several requests; requestsMoved: requests put into those folders. */
@@ -129,6 +145,6 @@ public final class CollectionDtos {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ExportItem(String type, String name, String description, String method, String url,
                              JsonNode headers, JsonNode queryParams, JsonNode body, JsonNode auth,
-                             JsonNode examples, List<ExportItem> items, String integrationStatus) {
+                             JsonNode examples, List<ExportItem> items, String integrationStatus, String content) {
     }
 }

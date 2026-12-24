@@ -1,4 +1,4 @@
-import type { ApiRequest, Folder } from '../types';
+import type { ApiRequest, CollectionPage, Folder } from '../types';
 
 export type TreeNode =
   | { type: 'folder'; folder: Folder; children: TreeNode[] }
@@ -51,4 +51,9 @@ export function folderPath(folders: Folder[], id: string | null): string {
     cur = cur.parentId ? folders.find((f) => f.id === cur!.parentId) : undefined;
   }
   return parts.join(' / ');
+}
+
+/** A folder's documents (null = top of the collection), in their saved order. */
+export function pagesInFolder(pages: CollectionPage[] | undefined, folderId: string | null): CollectionPage[] {
+  return (pages ?? []).filter((p) => p.folderId === folderId).sort(byOrder);
 }

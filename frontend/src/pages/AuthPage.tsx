@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { authApi } from '../api/hooks';
 import { Logo } from '../components/Logo';
+import { Snowfall, SnowToggle } from '../components/Snowfall';
 import { MethodPill } from '../components/MethodBadge';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { Button, Field, Input } from '../components/ui';
@@ -47,8 +48,10 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
 
   return (
     <div className="flex min-h-full bg-bg">
+      <Snowfall />
+      <SnowToggle />
       {/* Product panel */}
-      <aside className="relative hidden w-[46%] max-w-[640px] flex-col justify-between overflow-hidden border-r border-line bg-panel p-10 lg:flex">
+      <aside className="relative z-10 hidden w-[46%] max-w-[640px] flex-col justify-between overflow-hidden border-r border-line bg-panel p-10 lg:flex">
         <div className="dot-grid pointer-events-none absolute inset-0 opacity-60 [mask-image:linear-gradient(to_bottom,black,transparent_75%)]" />
         <Logo size={28} className="relative" />
         <div className="relative">
@@ -90,7 +93,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
       </aside>
 
       {/* Form */}
-      <main className="flex flex-1 flex-col">
+      <main className="relative z-10 flex flex-1 flex-col">
         <div className="flex items-center justify-between p-4 lg:justify-end">
           <Logo size={24} className="lg:hidden" />
           <ThemeToggle />

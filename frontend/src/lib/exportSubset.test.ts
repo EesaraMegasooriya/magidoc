@@ -32,6 +32,10 @@ const detail = {
     req('Login', 'External'),
     req('Ping', null),
   ],
+  pages: [
+    { id: 'pg1', collectionId: 'c', folderId: 'Participant', name: 'Registration flow', content: '# Steps', sortOrder: 0, version: 3, updatedAt: '', updatedByName: null },
+    { id: 'pg2', collectionId: 'c', folderId: null, name: 'Changelog', content: '- v1', sortOrder: 0, version: 0, updatedAt: '', updatedByName: null },
+  ],
 } as unknown as CollectionDetail;
 
 describe('exporting part of a collection', () => {
@@ -64,15 +68,19 @@ describe('exporting part of a collection', () => {
     const internal = out.items[0];
     expect(internal).toMatchObject({ type: 'folder', name: 'Internal', description: 'Internal docs' });
     expect(internal.items?.map((i) => i.name)).toEqual(['Participant']); // Empty sibling isn't included
-    expect(internal.items?.[0].items?.map((i) => i.name)).toEqual(['Send OTP', 'Verify OTP']);
-    expect(countItems(out.items)).toEqual({ folders: 2, requests: 2 });
+    // Documents come with their folder (before its requests, like the sidebar), with their full text
+    expect(internal.items?.[0].items?.map((i) => i.name)).toEqual(['Registration flow', 'Send OTP', 'Verify OTP']);
+    expect(internal.items?.[0].items?.[0]).toEqual({ type: 'page', name: 'Registration flow', content: '# Steps' });
+    expect(countItems(out.items)).toEqual({ folders: 2, requests: 2, pages: 1 });
   });
 
   it('exports single requests and mixed selections; empty chosen folders are kept', () => {
     const one = exportSubset(detail, { requestIds: ['Login'] }, 'Login');
     expect(JSON.stringify(one.items.map((i) => [i.name, i.items?.map((x) => x.name)]))).toBe('[["External",["Login"]]]');
     const mixed = exportSubset(detail, { folderIds: ['Empty'], requestIds: ['Ping', 'Verify OTP'] }, 'Mixed');
-    expect(countItems(mixed.items)).toEqual({ folders: 3, requests: 2 }); // Internal, Participant, Empty + Verify OTP, Ping
+    expect(countItems(mixed.items)).toEqual({ folders: 3, requests: 2, pages: 0 }); // Internal, Participant, Empty + Verify OTP, Ping
     expect(mixed.items.map((i) => i.name)).toEqual(['Internal', 'Ping']);
+    const docs = exportSubset(detail, { pageIds: ['pg2'] }, 'Docs');
+    expect(docs.items).toEqual([{ type: 'page', name: 'Changelog', content: '- v1' }]);
   });
 });

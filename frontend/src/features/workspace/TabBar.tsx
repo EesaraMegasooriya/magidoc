@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import { BookOpen, Box, Globe2, Layers, NotebookPen, Plug, Plus, Settings, X } from 'lucide-react';
+import { BookOpen, Box, FileText, Globe2, Layers, NotebookPen, Plug, Plus, Settings, X } from 'lucide-react';
 import { useEnvironments } from '../../api/hooks';
 import { MethodText } from '../../components/MethodBadge';
 import { newDraft, sameDraft, toDraft } from '../../lib/request';
@@ -7,6 +7,7 @@ import { uid } from '../../lib/utils';
 import { confirm } from '../../store/confirm';
 import { useWsStore } from '../../store/websocket';
 import { draftChanged, useSnippetStore } from '../../store/snippets';
+import { pageDraftChanged, usePageStore } from '../../store/pages';
 import { useWorkspaceStore, useWsState, type Tab } from '../../store/workspace';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { keys, normalizeDetail } from '../../api/hooks';
@@ -50,8 +51,15 @@ export function TabBar() {
 
   const snippetDrafts = useSnippetStore((s) => s.drafts);
   const clearSnippetDraft = useSnippetStore((s) => s.clearDraft);
+  const pageDrafts = usePageStore((s) => s.drafts);
+  const clearPageDraft = usePageStore((s) => s.clearDraft);
 
   const isDirty = (t: Tab) => {
+    if (t.kind === 'page') {
+      const d = pageDrafts[t.id];
+      const saved = t.collectionId ? qc.getQueryData<CollectionDetail>(keys.collection(t.collectionId))?.pages.find((p) => p.id === t.id) : undefined;
+      return !!d && !!saved && pageDraftChanged(d, saved);
+    }
     if (t.kind === 'snippet') {
       const d = snippetDrafts[t.id];
       const saved = qc.getQueryData<Snippet>(keys.snippet(t.id));
@@ -83,6 +91,7 @@ export function TabBar() {
     }
     if (t.kind === 'websocket') forgetWs(t.id); // closing the tab disconnects the socket
     if (t.kind === 'snippet') clearSnippetDraft(t.id);
+    if (t.kind === 'page') clearPageDraft(t.id);
     closeTab(wsId, t.key);
   };
 
@@ -103,6 +112,8 @@ export function TabBar() {
         return <BookOpen className="size-3.5 text-accent-fg" />;
       case 'snippet':
         return <NotebookPen className="size-3.5 text-warning" />;
+      case 'page':
+        return <FileText className="size-3.5 text-info" />;
       case 'websocket':
         return (
           <span className="relative">

@@ -266,3 +266,32 @@ body {
   html, body, #root { height: auto; background: #fff; }
   .report { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* Holiday snowfall (components/Snowfall.tsx): each flake falls (outer) and sways (inner). */
+:root { --snow: rgb(148 163 196 / 0.9); }
+.dark { --snow: rgb(255 255 255 / 0.9); }
+.snowflake {
+  position: absolute;
+  top: -12px;
+  animation-name: snow-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+.snowflake-dot {
+  display: block;
+  border-radius: 9999px;
+  background: var(--snow);
+  box-shadow: 0 0 4px var(--snow);
+  animation-name: snow-sway;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  animation-direction: alternate;
+}
+@keyframes snow-fall {
+  to { transform: translateY(calc(100vh + 24px)); }
+}
+@keyframes snow-sway {
+  from { transform: translateX(-14px); }
+  to { transform: translateX(14px); }
+}

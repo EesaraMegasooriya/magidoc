@@ -117,7 +117,7 @@ export function ReportPage() {
             </p>
           </div>
           <span className="flex shrink-0 items-center gap-2 text-sm font-semibold text-muted">
-            <LogoMark size={24} /> MagiDoc
+            <LogoMark size={24} festive={false} /> MagiDoc
           </span>
         </header>
 

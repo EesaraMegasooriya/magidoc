@@ -173,8 +173,11 @@ const toPmKv = (rows: unknown) =>
     description: r.description,
   }));
 
+/** Postman collections have no documents, so those are left out of a Postman export. */
+const notPage = (it: ExportItem) => it.type !== 'page';
+
 function toPmItem(it: ExportItem): Json {
-  if (it.type === 'folder') return { name: it.name, description: it.description ?? '', item: (it.items ?? []).map(toPmItem) };
+  if (it.type === 'folder') return { name: it.name, description: it.description ?? '', item: (it.items ?? []).filter(notPage).map(toPmItem) };
   const body = (it.body ?? { mode: 'none' }) as { mode: BodyMode; raw?: string; fields?: unknown };
   let pmBody: Json | undefined;
   if (body.mode === 'urlencoded') pmBody = { mode: 'urlencoded', urlencoded: toPmKv(body.fields) };
@@ -206,7 +209,7 @@ export function toPostman(c: ExportCollection): Json {
       description: c.description ?? '',
       schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json',
     },
-    item: c.items.map(toPmItem),
+    item: c.items.filter(notPage).map(toPmItem),
     variable: (Array.isArray(c.variables) ? c.variables : []).map((v: Json) => ({
       key: v.key,
       value: v.value,

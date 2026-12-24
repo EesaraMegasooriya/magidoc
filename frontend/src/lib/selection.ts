@@ -2,10 +2,11 @@
 import type { CollectionDetail, Folder } from '../types';
 import { folderPath } from './tree';
 
-/** Sidebar item key: "r:<id>" for a request, "f:<id>" for a folder. */
-export type SelKey = `r:${string}` | `f:${string}`;
+/** Sidebar item key: "r:<id>" for a request, "f:<id>" for a folder, "p:<id>" for a document. */
+export type SelKey = `r:${string}` | `f:${string}` | `p:${string}`;
 export const reqKey = (id: string): SelKey => `r:${id}`;
 export const folderKey = (id: string): SelKey => `f:${id}`;
+export const pageKey = (id: string): SelKey => `p:${id}`;
 
 /**
  * Shift-click range: every key between the anchor and the clicked one, in the order shown. If the anchor isn't
@@ -38,6 +39,7 @@ function subtree(folders: Folder[], ids: Iterable<string>): Set<string> {
 export interface SelectionSummary {
   requestIds: string[];
   folderIds: string[];
+  pageIds: string[];
   /** Selected requests that aren't inside a selected folder (those go along with the folder). */
   looseRequests: number;
   /** Selected folders that aren't inside another selected folder. */
@@ -45,18 +47,27 @@ export interface SelectionSummary {
   /** What a delete also removes: contents of the selected folders. */
   nestedRequests: number;
   nestedFolders: number;
-  /** Every request id a delete removes (for closing their tabs). */
+  nestedPages: number;
+  /** Every request and document id a delete removes (for closing their tabs). */
   removedRequestIds: Set<string>;
+  removedPageIds: Set<string>;
 }
 
 export function summarize(detail: CollectionDetail, keys: Iterable<string>): SelectionSummary {
   const requestIds: string[] = [];
   const folderIds: string[] = [];
-  const known = { r: new Set(detail.requests.map((r) => r.id)), f: new Set(detail.folders.map((f) => f.id)) };
+  const pageIds: string[] = [];
+  const pages = detail.pages ?? [];
+  const known = {
+    r: new Set(detail.requests.map((r) => r.id)),
+    f: new Set(detail.folders.map((f) => f.id)),
+    p: new Set(pages.map((p) => p.id)),
+  };
   for (const k of keys) {
     const id = k.slice(2);
     if (k.startsWith('r:') && known.r.has(id)) requestIds.push(id);
     else if (k.startsWith('f:') && known.f.has(id)) folderIds.push(id);
+    else if (k.startsWith('p:') && known.p.has(id)) pageIds.push(id);
   }
   const inside = subtree(detail.folders, folderIds); // selected folders + all their descendants
   const parentOf = new Map(detail.folders.map((f) => [f.id, f.parentId]));
@@ -66,15 +77,18 @@ export function summarize(detail: CollectionDetail, keys: Iterable<string>): Sel
     return !(r.folderId && inside.has(r.folderId));
   }).length;
   const inFolders = detail.requests.filter((r) => r.folderId && inside.has(r.folderId));
-  const removedRequestIds = new Set([...requestIds, ...inFolders.map((r) => r.id)]);
+  const pagesInFolders = pages.filter((p) => p.folderId && inside.has(p.folderId));
   return {
     requestIds,
     folderIds,
+    pageIds,
     looseRequests,
     topFolders,
     nestedRequests: inFolders.length,
     nestedFolders: inside.size - topFolders,
-    removedRequestIds,
+    nestedPages: pagesInFolders.length,
+    removedRequestIds: new Set([...requestIds, ...inFolders.map((r) => r.id)]),
+    removedPageIds: new Set([...pageIds, ...pagesInFolders.map((p) => p.id)]),
   };
 }
 

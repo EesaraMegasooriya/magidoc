@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { folderKey, moveTargets, rangeKeys, reqKey, sameNameGroups, summarize } from './selection';
+import { folderKey, moveTargets, pageKey, rangeKeys, reqKey, sameNameGroups, summarize } from './selection';
 import type { ApiRequest, CollectionDetail, Folder } from '../types';
 
 const folder = (id: string, parentId: string | null = null) => ({ id, parentId, name: id, sortOrder: 0 }) as Folder;
@@ -17,6 +17,10 @@ const detail = {
     req('f', null, 'Ping'),
     req('g', 'Login', 'Login'),
     req('h', 'Login', 'Login'),
+  ],
+  pages: [
+    { id: 'p1', folderId: 'Older', name: 'Notes' },
+    { id: 'p2', folderId: null, name: 'Readme' },
   ],
 } as unknown as CollectionDetail;
 
@@ -38,6 +42,14 @@ describe('multi-select', () => {
     expect(s.nestedRequests).toBe(2); // Deep + Legacy
     expect(s.nestedFolders).toBe(1); // Older
     expect([...s.removedRequestIds].sort()).toEqual(['d', 'e', 'f']);
+    expect(s.nestedPages).toBe(1); // Notes lives in Older, inside Old
+    expect([...s.removedPageIds]).toEqual(['p1']);
+  });
+
+  it('includes selected documents', () => {
+    const s = summarize(detail, [pageKey('p2'), pageKey('nope')]);
+    expect(s.pageIds).toEqual(['p2']);
+    expect([...s.removedPageIds]).toEqual(['p2']);
   });
 
   it('never offers a selected folder (or anything inside it) as a move destination', () => {

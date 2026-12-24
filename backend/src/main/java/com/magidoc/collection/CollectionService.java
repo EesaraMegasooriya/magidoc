@@ -53,6 +53,8 @@ public class CollectionService {
     private final JsonSupport json;
     private final ActivityService activity;
     private final CollectionSnapshotService snapshots;
+    private final CollectionPageRepository pages;
+    private final com.magidoc.user.UserRepository users;
 
     // ---------- Access helpers (shared with other services) ----------
 
@@ -100,7 +102,9 @@ public class CollectionService {
                 .map(mapper::toDto).toList();
         var rs = requests.findByCollectionIdOrderBySortOrderAscCreatedAtAsc(c.getId()).stream()
                 .map(mapper::toDto).toList();
-        return new CollectionDetail(mapper.toDto(c), fs, rs);
+        List<CollectionPage> ps = pages.findByCollectionIdOrderBySortOrderAscCreatedAtAsc(c.getId());
+        var people = users.mapByIds(ps.stream().map(CollectionPage::getUpdatedBy).filter(Objects::nonNull).distinct().toList());
+        return new CollectionDetail(mapper.toDto(c), fs, rs, ps.stream().map(p -> CollectionPageService.toDto(p, people)).toList());
     }
 
     @Transactional
@@ -143,26 +147,52 @@ public class CollectionService {
         for (Folder f : fs) foldersByParent.computeIfAbsent(f.getParentId(), k -> new ArrayList<>()).add(f);
         Map<UUID, List<ApiRequest>> requestsByFolder = new HashMap<>();
         for (ApiRequest r : rs) requestsByFolder.computeIfAbsent(r.getFolderId(), k -> new ArrayList<>()).add(r);
+        Map<UUID, List<CollectionPage>> pagesByFolder = new HashMap<>();
+        for (CollectionPage p : pages.findByCollectionIdOrderBySortOrderAscCreatedAtAsc(c.getId())) {
+            pagesByFolder.computeIfAbsent(p.getFolderId(), k -> new ArrayList<>()).add(p);
+        }
 
         return new ExportCollection(FORMAT_VERSION, c.getName(), c.getDescription(),
                 json.readArray(c.getVariables()), json.read(c.getAuth(), mapper.defaultCollectionAuth()),
-                exportItems(null, foldersByParent, requestsByFolder));
+                exportItems(null, foldersByParent, requestsByFolder, pagesByFolder));
     }
 
+    /** Folders, then documents, then requests — the order the sidebar shows. */
     private List<ExportItem> exportItems(UUID parentId, Map<UUID, List<Folder>> foldersByParent,
-                                         Map<UUID, List<ApiRequest>> requestsByFolder) {
+                                         Map<UUID, List<ApiRequest>> requestsByFolder,
+                                         Map<UUID, List<CollectionPage>> pagesByFolder) {
         List<ExportItem> items = new ArrayList<>();
         for (Folder f : foldersByParent.getOrDefault(parentId, List.of())) {
             items.add(new ExportItem("folder", f.getName(), f.getDescription(), null, null, null, null, null, null,
-                    null, exportItems(f.getId(), foldersByParent, requestsByFolder), null));
+                    null, exportItems(f.getId(), foldersByParent, requestsByFolder, pagesByFolder), null, null));
+        }
+        for (CollectionPage p : pagesByFolder.getOrDefault(parentId, List.of())) {
+            items.add(new ExportItem("page", p.getName(), null, null, null, null, null, null, null, null, null, null,
+                    p.getContent()));
         }
         for (ApiRequest r : requestsByFolder.getOrDefault(parentId, List.of())) {
             var dto = mapper.toDto(r);
             items.add(new ExportItem("request", r.getName(), r.getDescription(), r.getMethod(), r.getUrl(),
                     dto.headers(), dto.queryParams(), dto.body(), dto.auth(), dto.examples(), null,
-                    r.getIntegrationStatus() == null ? null : r.getIntegrationStatus().name()));
+                    r.getIntegrationStatus() == null ? null : r.getIntegrationStatus().name(), null));
         }
         return items;
+    }
+
+    static boolean isPage(ExportItem item) {
+        return "page".equalsIgnoreCase(item.type());
+    }
+
+    private CollectionPage newPage(UUID collectionId, UUID folderId, ExportItem item, String name, int order) {
+        CollectionPage p = new CollectionPage();
+        p.setCollectionId(collectionId);
+        p.setFolderId(folderId);
+        p.setName(truncate(name, 200));
+        p.setContent(item.content() == null ? "" : item.content());
+        p.setSortOrder(order);
+        p.setCreatedBy(SecurityUtils.currentUserId());
+        p.setUpdatedBy(SecurityUtils.currentUserId());
+        return p;
     }
 
     @Transactional
@@ -195,6 +225,8 @@ public class CollectionService {
                 f.setSortOrder(order++);
                 f = folders.save(f);
                 importItems(collectionId, f.getId(), item.items(), depth + 1);
+            } else if (isPage(item)) {
+                pages.save(newPage(collectionId, parentId, item, name, order++));
             } else {
                 requests.save(newRequest(collectionId, parentId, item, name, order++));
             }
@@ -227,6 +259,11 @@ public class CollectionService {
         int requestsUpdated;
         int requestsUnchanged;
         int foldersAdded;
+        int pagesAdded;
+        int pagesUpdated;
+        /** Documents of the collection being merged into; each is matched at most once. */
+        List<CollectionPage> existingPages = new ArrayList<>();
+        Set<UUID> claimedPages = new HashSet<>();
     }
 
     /** Imports several collections as ONE new collection: the first is imported, the rest are merged into it. */
@@ -246,7 +283,7 @@ public class CollectionService {
         }
         collections.saveAndFlush(c);
         return new MergeResult(mapper.toDto(c), stats.requestsAdded, stats.requestsUpdated, stats.requestsUnchanged,
-                stats.foldersAdded, false, null);
+                stats.foldersAdded, false, null, stats.pagesAdded, stats.pagesUpdated);
     }
 
     /**
@@ -264,11 +301,11 @@ public class CollectionService {
         MergeStats stats = new MergeStats();
         for (ExportCollection in : req.collections()) mergeOne(c, in, stats);
         collections.saveAndFlush(c);
-        boolean changed = stats.requestsAdded + stats.requestsUpdated + stats.foldersAdded > 0
+        boolean changed = stats.requestsAdded + stats.requestsUpdated + stats.foldersAdded + stats.pagesAdded + stats.pagesUpdated > 0
                 || !before.equals(collectionSignature(c));
         MergeResult result = new MergeResult(mapper.toDto(c), stats.requestsAdded, stats.requestsUpdated,
                 stats.requestsUnchanged, stats.foldersAdded, dryRun,
-                changed && restorePoint != null ? restorePoint.getId() : null);
+                changed && restorePoint != null ? restorePoint.getId() : null, stats.pagesAdded, stats.pagesUpdated);
         if (dryRun) {
             // Preview: the real merge ran inside this transaction; undo every write.
             TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
@@ -299,7 +336,8 @@ public class CollectionService {
         if ((c.getDescription() == null || c.getDescription().isBlank()) && in.description() != null && !in.description().isBlank()) {
             c.setDescription(in.description());
         }
-        c.setVariables(json.write(mergeVariables(json.readArray(c.getVariables()), in.variables())));
+        JsonNode mergedVars = mergeVariables(json.readArray(c.getVariables()), in.variables());
+        if (!sameContent(json.readArray(c.getVariables()), mergedVars)) c.setVariables(json.write(mergedVars)); // no-op merges stay no-ops
         String existingAuthType = json.readObject(c.getAuth()).path("type").asText("none");
         if ("none".equals(existingAuthType) && in.auth() != null && in.auth().isObject()
                 && !"none".equals(in.auth().path("type").asText("none"))) {
@@ -309,6 +347,8 @@ public class CollectionService {
         List<Folder> fs = new ArrayList<>(folders.findByCollectionIdOrderBySortOrderAscCreatedAtAsc(c.getId()));
         List<ApiRequest> rs = new ArrayList<>(requests.findByCollectionIdOrderBySortOrderAscCreatedAtAsc(c.getId()));
         List<Incoming> pending = new ArrayList<>();
+        stats.existingPages = new ArrayList<>(pages.findByCollectionIdOrderBySortOrderAscCreatedAtAsc(c.getId()));
+        stats.claimedPages = new HashSet<>();
         collectItems(c.getId(), null, in.items(), fs, pending, stats, 0);
         matchAndApply(c.getId(), pending, rs, stats);
     }
@@ -358,10 +398,36 @@ public class CollectionService {
                     folder.setDescription(item.description());
                 }
                 collectItems(collectionId, folder.getId(), item.items(), fs, pending, stats, depth + 1);
+            } else if (isPage(item)) {
+                mergePage(collectionId, parentId, item, truncate(name, 200), stats);
             } else {
                 pending.add(new Incoming(item, truncate(name, 200), RequestService.normalizeMethod(item.method()), parentId));
             }
         }
+    }
+
+    /** A document matches an unclaimed document with the same name in the same folder; incoming content wins. */
+    private void mergePage(UUID collectionId, UUID folderId, ExportItem item, String name, MergeStats stats) {
+        CollectionPage match = stats.existingPages.stream()
+                .filter(p -> !stats.claimedPages.contains(p.getId()) && Objects.equals(p.getFolderId(), folderId)
+                        && p.getName().trim().equalsIgnoreCase(name))
+                .findFirst().orElse(null);
+        if (match != null) {
+            stats.claimedPages.add(match.getId());
+            if (item.content() != null && !item.content().equals(match.getContent())) {
+                match.setContent(item.content());
+                match.setUpdatedBy(SecurityUtils.currentUserId());
+                pages.save(match);
+                stats.pagesUpdated++;
+            }
+            return;
+        }
+        int order = stats.existingPages.stream().filter(p -> Objects.equals(p.getFolderId(), folderId))
+                .mapToInt(CollectionPage::getSortOrder).max().orElse(-1) + 1;
+        CollectionPage created = pages.save(newPage(collectionId, folderId, item, name, order));
+        stats.existingPages.add(created);
+        stats.claimedPages.add(created.getId());
+        stats.pagesAdded++;
     }
 
     /**
@@ -454,10 +520,11 @@ public class CollectionService {
                 && !sameContent(json.readArray(r.getQueryParams()), item.queryParams())) {
             r.setQueryParams(json.write(item.queryParams()));
         }
-        if (item.body() != null && item.body().isObject() && !sameContent(json.readObject(r.getBody()), item.body())) {
+        // Compare against what the request effectively has (empty = the defaults an export writes out).
+        if (item.body() != null && item.body().isObject() && !sameContent(json.read(r.getBody(), mapper.defaultBody()), item.body())) {
             r.setBody(json.write(item.body()));
         }
-        if (item.auth() != null && item.auth().isObject() && !sameContent(json.readObject(r.getAuth()), item.auth())) {
+        if (item.auth() != null && item.auth().isObject() && !sameContent(json.read(r.getAuth(), mapper.defaultRequestAuth()), item.auth())) {
             r.setAuth(json.write(item.auth()));
         }
         IntegrationStatus status = IntegrationStatus.parseOrNull(item.integrationStatus());
@@ -551,7 +618,7 @@ public class CollectionService {
     private static int countRequests(List<ExportItem> items) {
         if (items == null) return 0;
         return items.stream().filter(Objects::nonNull)
-                .mapToInt(i -> "folder".equalsIgnoreCase(i.type()) ? countRequests(i.items()) : 1).sum();
+                .mapToInt(i -> "folder".equalsIgnoreCase(i.type()) ? countRequests(i.items()) : isPage(i) ? 0 : 1).sum();
     }
 
     private static int countFolders(List<ExportItem> items) {

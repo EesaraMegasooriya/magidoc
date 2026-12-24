@@ -395,7 +395,7 @@ function SavedMessages({
                 <Send />
               </IconButton>
               {canEdit && (
-                <IconButton size="sm" label={`Delete “${m.name}”`} className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" onClick={() => onDelete(m)}>
+                <IconButton size="sm" label={`Delete “${m.name}”`} className="opacity-0 pointer-coarse:opacity-100 group-hover:opacity-100 focus-visible:opacity-100" onClick={() => onDelete(m)}>
                   <Trash2 />
                 </IconButton>
               )}

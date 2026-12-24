@@ -55,7 +55,7 @@ export function EnvironmentsPanel() {
                     setEnv(wsId, isActiveEnv ? null : e.id);
                   }}
                   title={isActiveEnv ? 'Active — click to deactivate' : 'Set active'}
-                  className={clsx('rounded p-0.5 cursor-pointer', isActiveEnv ? 'text-success' : 'text-faint opacity-0 group-hover:opacity-100 hover:text-fg')}
+                  className={clsx('rounded p-0.5 cursor-pointer', isActiveEnv ? 'text-success' : 'text-faint opacity-0 pointer-coarse:opacity-100 group-hover:opacity-100 hover:text-fg')}
                 >
                   <CheckCircle2 className="size-3.5" />
                 </button>
@@ -81,7 +81,7 @@ export function EnvironmentsPanel() {
                     },
                   ]}
                   trigger={(open) => (
-                    <button onClick={open} className="rounded p-0.5 text-muted opacity-0 transition-opacity hover:text-fg group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 cursor-pointer" aria-label="Environment actions">
+                    <button onClick={open} className="rounded p-0.5 text-muted opacity-0 pointer-coarse:opacity-100 transition-opacity hover:text-fg group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 cursor-pointer" aria-label="Environment actions">
                       <MoreHorizontal className="size-3.5" />
                     </button>
                   )}

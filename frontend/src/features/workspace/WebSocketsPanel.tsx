@@ -96,7 +96,7 @@ export function WebSocketsPanel() {
                     },
                   ]}
                   trigger={(open) => (
-                    <button type="button" onClick={open} className="rounded p-0.5 text-muted opacity-0 transition-opacity hover:text-fg group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 cursor-pointer" aria-label="Connection actions">
+                    <button type="button" onClick={open} className="rounded p-0.5 text-muted opacity-0 pointer-coarse:opacity-100 transition-opacity hover:text-fg group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 cursor-pointer" aria-label="Connection actions">
                       <MoreHorizontal className="size-3.5" />
                     </button>
                   )}

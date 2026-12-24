@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import { BookOpen, Box, ChevronsUpDown, FileUp, History, Layers, NotebookPen, PanelLeftClose, PanelLeftOpen, Plug, Plus, Search, Settings, ShieldAlert, UserPlus, Users } from 'lucide-react';
+import { AppWindow, BookOpen, Box, ChevronsUpDown, Ellipsis, FileUp, History, Layers, NotebookPen, PanelLeftClose, PanelLeftOpen, Plug, Plus, Search, Settings, ShieldAlert, UserPlus, Users } from 'lucide-react';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useCollections, useWorkspace, useWorkspaces } from '../api/hooks';
@@ -25,7 +25,8 @@ import { TabBar, useNewScratch } from '../features/workspace/TabBar';
 import { WebSocketsPanel } from '../features/workspace/WebSocketsPanel';
 import { WebSocketView } from '../features/workspace/WebSocketView';
 import { useWs, WorkspaceProvider } from '../features/workspace/context';
-import { useWorkspaceStore, useWsState } from '../store/workspace';
+import { useWorkspaceStore, useWsState, type Tab } from '../store/workspace';
+import { useMobileUi } from '../store/mobileUi';
 
 type Panel = 'collections' | 'websockets' | 'texts' | 'environments' | 'history';
 
@@ -127,8 +128,18 @@ function WorkspaceLayout() {
   const openSettings = () => openTab(wsId, { kind: 'settings', id: 'settings', title: 'Settings' });
   const activeKey = useWsState(wsId).active;
 
-  // On small screens the drawer closes as soon as something is opened from it.
+  // On phones the panel closes as soon as something is opened from it, including the tab that's already active
+  // (opening a tab always produces a fresh tab entry, so compare the active entry, not just its key).
   useEffect(() => setMobileOpen(false), [activeKey]);
+  useEffect(
+    () =>
+      useWorkspaceStore.subscribe((s, prev) => {
+        const now = s.byWs[wsId];
+        const before = prev.byWs[wsId];
+        if (now?.tabs.find((t) => t.key === now.active) !== before?.tabs.find((t) => t.key === before.active)) setMobileOpen(false);
+      }),
+    [wsId],
+  );
 
   const toggleSidebar = useCallback(() => {
     if (window.matchMedia('(max-width: 767px)').matches) {
@@ -225,7 +236,7 @@ function WorkspaceLayout() {
       />
       <div className="relative flex min-h-0 flex-1">
         {/* Navigation rail */}
-        <nav className="flex w-[60px] shrink-0 flex-col items-center gap-1 border-r border-line bg-panel py-2" aria-label="Workspace">
+        <nav className="flex w-[60px] shrink-0 flex-col items-center gap-1 border-r border-line bg-panel py-2 max-md:hidden" aria-label="Workspace">
           <RailButton label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'} shortcut={`${isMac ? '⌘' : 'Ctrl+'}B`} onClick={toggleSidebar} className="hidden md:flex">
             {sidebarOpen ? <PanelLeftClose /> : <PanelLeftOpen />}
           </RailButton>
@@ -250,13 +261,11 @@ function WorkspaceLayout() {
         )}
 
         {/* Mobile drawer */}
+        {/* Phones: the chosen panel covers the content area; the bottom bar switches panels or goes back to the tabs */}
         {mobileOpen && (
-          <div className="fixed inset-0 z-40 md:hidden" role="dialog" aria-modal="true" aria-label="Sidebar">
-            <div className="absolute inset-0 bg-overlay" onClick={() => setMobileOpen(false)} />
-            <aside className="absolute inset-y-0 left-0 w-[85%] max-w-[320px] border-r border-line bg-panel shadow-2xl">
-              {panelContent}
-            </aside>
-          </div>
+          <aside className="absolute inset-0 z-30 animate-[sheet-up_.2s_cubic-bezier(.2,.8,.2,1)] bg-panel md:hidden" aria-label={rail.find((r) => r.id === panel)?.label ?? 'Sidebar'}>
+            {panelContent}
+          </aside>
         )}
 
         <main className="flex min-w-0 flex-1 flex-col bg-bg">
@@ -266,10 +275,105 @@ function WorkspaceLayout() {
           </div>
         </main>
       </div>
+      <MobileNav
+        panel={panel}
+        panelOpen={mobileOpen}
+        onPanel={(p) => {
+          if (p === panel && mobileOpen) setMobileOpen(false);
+          else {
+            setPanel(p);
+            setMobileOpen(true);
+          }
+        }}
+        onTabs={() => {
+          if (mobileOpen) setMobileOpen(false);
+          else useMobileUi.getState().setTabsOpen(true);
+        }}
+        onSearch={() => setPaletteOpen(true)}
+        onImport={() => setImportOpen(true)}
+        onSettings={() => {
+          setMobileOpen(false);
+          openSettings();
+        }}
+      />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onImport={() => setImportOpen(true)} />
       <AgentSetupModal />
       {importOpen && <ImportModal onClose={() => setImportOpen(false)} />}
     </div>
+  );
+}
+
+/** Phones: bottom navigation (replaces the side rail). */
+function MobileNav({
+  panel,
+  panelOpen,
+  onPanel,
+  onTabs,
+  onSearch,
+  onImport,
+  onSettings,
+}: {
+  panel: Panel;
+  panelOpen: boolean;
+  onPanel: (p: Panel) => void;
+  onTabs: () => void;
+  onSearch: () => void;
+  onImport: () => void;
+  onSettings: () => void;
+}) {
+  const { wsId, canEdit, canAdmin } = useWs();
+  const tabCount = useWsState(wsId).tabs.length;
+  const newScratch = useNewScratch();
+  const navigate = useNavigate();
+  const item = (label: string, icon: ReactNode, active: boolean, onClick: () => void, badge?: number) => (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      aria-pressed={active}
+      className={clsx(
+        'relative flex flex-1 flex-col items-center justify-center gap-0.5 pt-1.5 pb-1 text-[10.5px] font-medium transition-colors cursor-pointer [&_svg]:size-[21px]',
+        active ? 'text-accent-fg' : 'text-muted active:text-fg',
+      )}
+    >
+      {active && <span className="absolute inset-x-5 top-0 h-0.5 rounded-b-full bg-accent" />}
+      <span className="relative">
+        {icon}
+        {!!badge && (
+          <span className="absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-semibold tabular-nums text-on-accent">{badge > 99 ? '99+' : badge}</span>
+        )}
+      </span>
+      {label}
+    </button>
+  );
+  return (
+    <nav className="flex shrink-0 border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] md:hidden" aria-label="Workspace navigation" data-mobile-nav>
+      {item('Tabs', <AppWindow />, !panelOpen, onTabs, tabCount)}
+      {item('Collections', <Box />, panelOpen && panel === 'collections', () => onPanel('collections'))}
+      {item('Texts', <NotebookPen />, panelOpen && panel === 'texts', () => onPanel('texts'))}
+      {item('Envs', <Layers />, panelOpen && panel === 'environments', () => onPanel('environments'))}
+      <div className="flex flex-1 [&>span]:flex-1">
+      <Menu
+        align="right"
+        items={[
+          { label: 'Search', icon: <Search />, onClick: onSearch },
+          { label: 'New request', icon: <Plus />, onClick: () => newScratch() },
+          ...(canEdit ? [{ label: 'Import', icon: <FileUp />, onClick: onImport }] : []),
+          'divider' as const,
+          { label: 'History', icon: <History />, onClick: () => onPanel('history') },
+          { label: 'WebSockets', icon: <Plug />, onClick: () => onPanel('websockets') },
+          { label: canAdmin ? 'Settings & members' : 'Settings', icon: <Settings />, onClick: onSettings },
+          'divider' as const,
+          { label: 'All workspaces', icon: <Layers />, onClick: () => navigate('/') },
+        ]}
+        trigger={(open) => (
+          <span className="flex flex-1">
+            {item('More', <Ellipsis />, panelOpen && (panel === 'history' || panel === 'websockets'), open)}
+          </span>
+        )}
+      />
+      </div>
+    </nav>
   );
 }
 
@@ -315,7 +419,15 @@ function ActiveTab({ onImport, onSearch }: { onImport: () => void; onSearch: () 
   const { wsId } = useWs();
   const { tabs, active } = useWsState(wsId);
   const tab = tabs.find((t) => t.key === active);
-  if (!tab) return <Welcome onImport={onImport} onSearch={onSearch} />;
+  // Fade the content in when switching tabs (opacity only, so nothing inside shifts or re-anchors).
+  return (
+    <div key={tab?.key ?? 'welcome'} className="h-full animate-[fade-in_.18s_ease-out]">
+      {tab ? <TabContent tab={tab} /> : <Welcome onImport={onImport} onSearch={onSearch} />}
+    </div>
+  );
+}
+
+function TabContent({ tab }: { tab: Tab }) {
   switch (tab.kind) {
     case 'request':
       return <SavedRequestTab key={tab.key} tab={tab} />;
@@ -387,7 +499,7 @@ function Welcome({ onImport, onSearch }: { onImport: () => void; onSearch: () =>
             ? action(<BookOpen />, 'Browse docs', `Preview “${first.name}” as your readers see it.`, () => openTab(wsId, { kind: 'docs', id: first.id, title: `Docs · ${first.name}` }))
             : action(<Users />, 'Invite your team', 'Collaborate with roles and teams.', () => openTab(wsId, { kind: 'settings', id: 'settings', title: 'Settings' }))}
         </div>
-        <div className="mt-8 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs text-muted">
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs text-muted max-md:hidden">
           <span className="flex items-center gap-1.5"><Kbd>{isMac ? '⌘' : 'Ctrl'}</Kbd><Kbd>↵</Kbd> Send</span>
           <span className="flex items-center gap-1.5"><Kbd>{isMac ? '⌘' : 'Ctrl'}</Kbd><Kbd>S</Kbd> Save</span>
           <span className="flex items-center gap-1.5"><Kbd>{isMac ? '⌘' : 'Ctrl'}</Kbd><Kbd>K</Kbd> Search</span>

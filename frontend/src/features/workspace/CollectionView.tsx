@@ -42,7 +42,7 @@ export function CollectionView({ tab }: { tab: Tab }) {
     <div className="flex h-full min-h-0 flex-col">
       <CollectionHeader detail={detail} />
       <OrganizeBanner detail={detail} />
-      <div className="border-b border-line px-4">
+      <div className="border-b border-line px-4 max-md:px-2">
         <Segmented
           value={section}
           onChange={setSection}
@@ -57,7 +57,7 @@ export function CollectionView({ tab }: { tab: Tab }) {
         />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-4xl p-6">
+        <div className="mx-auto max-w-4xl p-6 max-md:p-4">
           {section === 'overview' && <OverviewSection key={detail.collection.id} detail={detail} />}
           {section === 'variables' && <VariablesSection key={detail.collection.id} detail={detail} />}
           {section === 'auth' && <AuthSection key={detail.collection.id} detail={detail} />}
@@ -85,7 +85,7 @@ function CollectionHeader({ detail }: { detail: CollectionDetail }) {
   };
 
   return (
-    <div className="flex items-center gap-4 px-6 pb-2 pt-5">
+    <div className="flex items-center gap-4 px-6 pb-2 pt-5 max-md:gap-3 max-md:px-4 max-md:pt-4">
       <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-lg font-semibold text-accent-fg">{detail.collection.name[0]?.toUpperCase()}</div>
       <div className="min-w-0 flex-1">
         <input
@@ -94,7 +94,7 @@ function CollectionHeader({ detail }: { detail: CollectionDetail }) {
           onChange={(e) => setName(e.target.value)}
           onBlur={commit}
           onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-          className="w-full bg-transparent text-xl font-bold focus:outline-none"
+          className="w-full bg-transparent text-xl font-bold focus:outline-none max-md:truncate"
           aria-label="Collection name"
         />
         <p className="text-xs text-muted">
@@ -104,8 +104,10 @@ function CollectionHeader({ detail }: { detail: CollectionDetail }) {
       <Button
         icon={<BookOpen className="size-4" />}
         onClick={() => openTab(wsId, { kind: 'docs', id: detail.collection.id, title: `Docs · ${detail.collection.name}` })}
+        aria-label="View docs"
+        className="max-md:px-2.5"
       >
-        View docs
+        <span className="max-md:hidden">View docs</span>
       </Button>
     </div>
   );

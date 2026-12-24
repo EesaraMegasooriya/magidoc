@@ -172,7 +172,7 @@ export function CollectionsPanel() {
         )}
       </div>
       {canEdit && selection.keys.size === 0 && !!collections?.length && (
-        <p className="border-t border-line px-3 py-1.5 text-[11px] text-faint">
+        <p className="border-t border-line px-3 py-1.5 text-[11px] text-faint max-md:hidden">
           Tip: <kbd className="font-sans font-semibold">Shift</kbd>-click to select a range, <kbd className="font-sans font-semibold">{isMac ? '⌘' : 'Ctrl'}</kbd>-click to pick items, then move or delete them together.
         </p>
       )}
@@ -315,7 +315,7 @@ function CollectionNode({ summary, filter, status }: { summary: CollectionSummar
           width={240}
           items={items}
           trigger={(openMenu) => (
-            <button onClick={openMenu} className="rounded p-0.5 text-muted opacity-0 transition-opacity hover:text-fg group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 cursor-pointer" aria-label="Collection actions">
+            <button onClick={openMenu} className="rounded p-0.5 text-muted opacity-0 pointer-coarse:opacity-100 transition-opacity hover:text-fg group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 cursor-pointer" aria-label="Collection actions">
               <MoreHorizontal className="size-4" />
             </button>
           )}
@@ -492,7 +492,7 @@ function FolderNode({ node, ...props }: { node: Extract<TreeNode, { type: 'folde
           width={240}
           items={items}
           trigger={(openMenu) => (
-            <button onClick={openMenu} className="rounded p-0.5 text-muted opacity-0 transition-opacity hover:text-fg group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 cursor-pointer" aria-label="Folder actions">
+            <button onClick={openMenu} className="rounded p-0.5 text-muted opacity-0 pointer-coarse:opacity-100 transition-opacity hover:text-fg group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 cursor-pointer" aria-label="Folder actions">
               <MoreHorizontal className="size-3.5" />
             </button>
           )}
@@ -609,7 +609,7 @@ function RequestNode({ node, detail }: { node: Extract<TreeNode, { type: 'reques
         width={240}
         items={items}
         trigger={(openMenu) => (
-          <button onClick={openMenu} className="rounded p-0.5 text-muted opacity-0 transition-opacity hover:text-fg group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 cursor-pointer" aria-label="Request actions">
+          <button onClick={openMenu} className="rounded p-0.5 text-muted opacity-0 pointer-coarse:opacity-100 transition-opacity hover:text-fg group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 cursor-pointer" aria-label="Request actions">
             <MoreHorizontal className="size-3.5" />
           </button>
         )}
@@ -689,7 +689,7 @@ function PageNode({ page, detail }: { page: CollectionPage; detail: CollectionDe
         width={240}
         items={items}
         trigger={(openMenu) => (
-          <button onClick={openMenu} className="rounded p-0.5 text-muted opacity-0 transition-opacity hover:text-fg group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 cursor-pointer" aria-label="Document actions">
+          <button onClick={openMenu} className="rounded p-0.5 text-muted opacity-0 pointer-coarse:opacity-100 transition-opacity hover:text-fg group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 cursor-pointer" aria-label="Document actions">
             <MoreHorizontal className="size-3.5" />
           </button>
         )}

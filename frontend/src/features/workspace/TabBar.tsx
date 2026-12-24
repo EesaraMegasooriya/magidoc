@@ -1,7 +1,9 @@
 import clsx from 'clsx';
-import { BookOpen, Box, ChevronDown, FileText, Globe2, Layers, NotebookPen, Plug, Plus, Settings, X } from 'lucide-react';
+import { AppWindow, BookOpen, Box, ChevronDown, FileText, Globe2, Layers, NotebookPen, Plug, Plus, Settings, X } from 'lucide-react';
 import { useState } from 'react';
-import { ContextMenu, Menu, type MenuItem } from '../../components/ui';
+import { Button, ContextMenu, Menu, Modal, type MenuItem } from '../../components/ui';
+import { useIsMobile } from '../../lib/useIsMobile';
+import { useMobileUi } from '../../store/mobileUi';
 import { useEnvironments } from '../../api/hooks';
 import { MethodText } from '../../components/MethodBadge';
 import { newDraft, sameDraft, toDraft } from '../../lib/request';
@@ -39,6 +41,9 @@ export function TabBar() {
   const { data: envs } = useEnvironments(wsId);
   const newScratch = useNewScratch();
   const qc = useQueryClient();
+  const mobile = useIsMobile();
+  const tabsOpen = useMobileUi((s) => s.tabsOpen);
+  const setTabsOpen = useMobileUi((s) => s.setTabsOpen);
   // Keep the collections behind open request tabs loaded so tab metadata (method, dirty state) is accurate after reloads.
   const collectionIds = [...new Set(tabs.filter((t) => t.kind === 'request' && t.collectionId).map((t) => t.collectionId!))];
   useQueries({
@@ -176,6 +181,91 @@ export function TabBar() {
 
   const nonGlobal = (envs ?? []).filter((e) => !e.global);
 
+  const envSelect = (className: string) => (
+    <select
+      value={envId ?? ''}
+      onChange={(e) => setEnv(wsId, e.target.value || null)}
+      className={className}
+      aria-label="Active environment"
+    >
+      <option value="">No environment</option>
+      {nonGlobal.map((e) => (
+        <option key={e.id} value={e.id}>
+          {e.name}
+        </option>
+      ))}
+    </select>
+  );
+
+  if (mobile) {
+    // Phones: one row with the current tab (tap for the list of open tabs), new request and environment
+    return (
+      <>
+        <div className="flex h-12 shrink-0 items-center gap-1 border-b border-line bg-panel px-2" data-mobile-tabbar>
+          <button
+            type="button"
+            onClick={() => setTabsOpen(true)}
+            className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left active:bg-panel-2 cursor-pointer"
+            aria-label="Open tabs"
+          >
+            {activeTab ? icon(activeTab) : <AppWindow className="size-4 text-faint" />}
+            <span className={clsx('truncate text-[15px] font-medium', !activeTab && 'text-muted', activeTab?.kind === 'scratch' && 'italic')}>{activeTab?.title ?? 'No tab open'}</span>
+            {activeTab && isDirty(activeTab) && <span className="size-2 shrink-0 rounded-full bg-accent" aria-label="Unsaved changes" />}
+            <ChevronDown className="size-4 shrink-0 text-faint" />
+          </button>
+          <button type="button" onClick={() => newScratch()} className="flex size-9 shrink-0 items-center justify-center rounded-lg text-muted active:bg-panel-2 cursor-pointer" aria-label="New request">
+            <Plus className="size-5" />
+          </button>
+          {envSelect('h-9 max-w-[8.5rem] shrink-0 cursor-pointer truncate rounded-lg border border-line bg-panel-2 px-2 text-fg focus:outline-none')}
+        </div>
+        <Modal
+          open={tabsOpen}
+          onClose={() => setTabsOpen(false)}
+          title={`Open tabs${tabs.length ? ` (${tabs.length})` : ''}`}
+          footer={
+            tabs.length > 0 ? (
+              <>
+                <Button onClick={() => void closeMany(tabs.filter((x) => !isDirty(x)))} disabled={!tabs.some((x) => !isDirty(x))}>
+                  Close saved
+                </Button>
+                <Button variant="danger" onClick={() => void closeMany(tabs)}>
+                  Close all
+                </Button>
+              </>
+            ) : undefined
+          }
+        >
+          {tabs.length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted">No open tabs. Open a request or document from Collections.</p>
+          ) : (
+            <ul className="-mx-2 space-y-0.5" data-mobile-tablist>
+              {tabs.map((t) => (
+                <li key={t.key} className={clsx('flex items-center rounded-lg', active === t.key && 'bg-accent-soft')}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActive(wsId, t.key);
+                      setTabsOpen(false);
+                    }}
+                    className="flex h-12 min-w-0 flex-1 items-center gap-3 px-3 text-left cursor-pointer"
+                    aria-current={active === t.key ? 'page' : undefined}
+                  >
+                    <span className="flex w-8 shrink-0 justify-center">{icon(t)}</span>
+                    <span className={clsx('truncate text-[15px]', active === t.key ? 'font-semibold text-fg' : 'text-fg', t.kind === 'scratch' && 'italic')}>{t.title}</span>
+                    {isDirty(t) && <span className="size-2 shrink-0 rounded-full bg-accent" aria-label="Unsaved changes" />}
+                  </button>
+                  <button type="button" onClick={() => close(t)} className="flex size-12 shrink-0 items-center justify-center text-faint active:text-fg cursor-pointer" aria-label={`Close ${t.title}`}>
+                    <X className="size-4.5" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Modal>
+      </>
+    );
+  }
+
   return (
     <div className="flex h-10 shrink-0 items-stretch border-b border-line bg-panel">
       <div className="flex min-w-0 flex-1 items-stretch overflow-x-auto">
@@ -246,19 +336,7 @@ export function TabBar() {
       <div className="flex shrink-0 items-center gap-2 border-l border-line px-3">
         <AgentIndicator />
         <Globe2 className="size-3.5 text-faint" />
-        <select
-          value={envId ?? ''}
-          onChange={(e) => setEnv(wsId, e.target.value || null)}
-          className="h-7 max-w-44 cursor-pointer rounded-md bg-panel-2 px-2 text-xs text-fg border border-line focus:outline-none focus:ring-accent/40"
-          aria-label="Active environment"
-        >
-          <option value="">No environment</option>
-          {nonGlobal.map((e) => (
-            <option key={e.id} value={e.id}>
-              {e.name}
-            </option>
-          ))}
-        </select>
+        {envSelect('h-7 max-w-44 cursor-pointer rounded-md bg-panel-2 px-2 text-xs text-fg border border-line focus:outline-none focus:ring-accent/40')}
       </div>
     </div>
   );

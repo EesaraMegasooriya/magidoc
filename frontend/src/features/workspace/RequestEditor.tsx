@@ -16,6 +16,7 @@ import { VariableChips } from '../../components/VariableChips';
 import { VariableInput } from '../../components/VariableInput';
 import { prompt } from '../../store/confirm';
 import { useWorkspaceStore } from '../../store/workspace';
+import { useIsMobile } from '../../lib/useIsMobile';
 import { HTTP_METHODS, type ApiRequest, type CollectionDetail, type HttpMethod, type RequestDraft } from '../../types';
 import { AuthEditor } from './AuthEditor';
 import { BodyEditor, CodeTextarea } from './BodyEditor';
@@ -54,6 +55,15 @@ export function RequestEditor({
   const scope = useScope(detail);
 
   const [section, setSection] = useState<Section>('params');
+  // Phones show the request or the response (no room for both); sending switches to the response
+  const mobile = useIsMobile();
+  const [pane, setPane] = useState<'request' | 'response'>('request');
+  const sending = !!respState?.loading;
+  useEffect(() => {
+    if (sending) setPane('response');
+  }, [sending]);
+  const showReq = !mobile || pane === 'request';
+  const showRes = !mobile || pane === 'response';
   const [docMode, setDocMode] = useState<'write' | 'preview'>('preview');
   const [snippetOpen, setSnippetOpen] = useState(false);
   const [split, setSplit] = useState(() => {
@@ -173,7 +183,7 @@ export function RequestEditor({
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* Title row */}
-      <div className="flex items-center gap-3 border-b border-line px-4 py-2">
+      <div className="flex items-center gap-3 border-b border-line px-4 py-2 max-md:gap-1.5 max-md:px-3">
         <div className="min-w-0 flex-1">
           <p className="truncate text-[11px] text-faint">{crumbs}</p>
           <input
@@ -184,12 +194,12 @@ export function RequestEditor({
             aria-label="Request name"
           />
         </div>
-        {request && <StatusPicker request={request} canEdit={canEdit} variant="pill" />}
-        <Button size="sm" variant="ghost" icon={<Code2 className="size-3.5" />} onClick={() => setSnippetOpen(true)}>
-          Code
+        {request && <StatusPicker request={request} canEdit={canEdit} variant={mobile ? 'icon' : 'pill'} />}
+        <Button size="sm" variant="ghost" icon={<Code2 className="size-3.5" />} onClick={() => setSnippetOpen(true)} aria-label="Code" className="max-md:h-9 max-md:px-2.5">
+          <span className="max-md:hidden">Code</span>
         </Button>
         {!readOnly && (
-          <Button size="sm" variant={dirty ? 'primary' : 'secondary'} icon={<Save className="size-3.5" />} loading={saving} onClick={save} title="Save (⌘/Ctrl+S)">
+          <Button size="sm" variant={dirty ? 'primary' : 'secondary'} icon={<Save className="size-3.5" />} loading={saving} onClick={save} title="Save (⌘/Ctrl+S)" className="max-md:h-9 max-md:px-3">
             Save
           </Button>
         )}
@@ -197,14 +207,14 @@ export function RequestEditor({
 
       <div ref={container} className="flex min-h-0 flex-1 flex-col">
         {/* Request config */}
-        <div className="flex min-h-0 flex-col" style={{ height: `${split * 100}%` }}>
-          <div className="px-4 pt-3">
+        <div className={clsx('flex min-h-0 flex-col', mobile && (showReq ? 'flex-1' : 'shrink-0'))} style={mobile ? undefined : { height: `${split * 100}%` }}>
+          <div className="px-4 pt-3 max-md:px-3">
             <div className="flex items-stretch overflow-hidden rounded-lg bg-panel-2 border border-line focus-within:ring-accent/40">
               <select
                 value={draft.method}
                 disabled={readOnly}
                 onChange={(e) => update({ method: e.target.value as HttpMethod })}
-                className={clsx('w-28 cursor-pointer border-r border-line bg-transparent px-3 font-mono text-[13px] font-bold focus:outline-none', METHOD_COLORS[draft.method])}
+                className={clsx('w-28 cursor-pointer border-r border-line bg-transparent px-3 font-mono text-[13px] font-bold focus:outline-none max-md:w-[5.75rem] max-md:px-2', METHOD_COLORS[draft.method])}
                 aria-label="HTTP method"
               >
                 {HTTP_METHODS.map((m) => (
@@ -228,11 +238,12 @@ export function RequestEditor({
               <button
                 onClick={send}
                 disabled={!draft.url.trim() || respState?.loading}
-                className="m-1 flex items-center gap-2 rounded-md bg-accent px-4 text-[13px] font-semibold text-on-accent shadow-sm transition-colors hover:bg-accent-strong disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:ring-offset-1"
+                className="m-1 flex items-center gap-2 rounded-md bg-accent px-4 text-[13px] font-semibold text-on-accent shadow-sm transition-colors hover:bg-accent-strong disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:ring-offset-1 max-md:px-3.5"
                 title="Send (⌘/Ctrl+Enter)"
+                aria-label="Send"
               >
                 {respState?.loading ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
-                Send
+                <span className="max-md:hidden">Send</span>
               </button>
             </div>
             <div className="mt-1.5 flex min-h-5 flex-wrap items-center gap-2 text-[11px]">
@@ -251,7 +262,21 @@ export function RequestEditor({
             </div>
           </div>
 
-          <div className="border-b border-line px-3 pt-1">
+          {mobile && (
+            <div className="px-3 pb-2" data-mobile-pane>
+              <Segmented
+                variant="pill"
+                value={pane}
+                onChange={setPane}
+                options={[
+                  { value: 'request', label: 'Request' },
+                  { value: 'response', label: respState?.response ? `Response · ${respState.response.status || 'error'}` : 'Response' },
+                ]}
+              />
+            </div>
+          )}
+          {showReq && (
+          <div className="border-b border-line px-3 pt-1 max-md:overflow-x-auto max-md:[scrollbar-width:none]">
             <Segmented
               value={section}
               onChange={setSection}
@@ -265,7 +290,9 @@ export function RequestEditor({
             />
           </div>
 
-          <div className="min-h-0 flex-1 overflow-auto p-4">
+          )}
+          {showReq && (
+          <div className="min-h-0 flex-1 overflow-auto p-4 max-md:p-3">
             {section === 'params' && (
               <KeyValueEditor
                 rows={draft.queryParams}
@@ -331,13 +358,14 @@ export function RequestEditor({
               </div>
             )}
           </div>
+          )}
         </div>
 
-        <div onMouseDown={startDrag} className="group relative h-1.5 shrink-0 cursor-row-resize border-y border-line bg-panel hover:bg-accent/30" role="separator" aria-label="Resize panels">
+        <div onMouseDown={startDrag} className="group relative h-1.5 shrink-0 cursor-row-resize border-y border-line bg-panel hover:bg-accent/30 max-md:hidden" role="separator" aria-label="Resize panels">
           <span className="absolute left-1/2 top-1/2 h-0.5 w-8 -translate-x-1/2 -translate-y-1/2 rounded-full bg-line-strong group-hover:bg-accent" />
         </div>
 
-        <div className="min-h-0 flex-1">
+        <div className={clsx('min-h-0 flex-1', !showRes && 'hidden', mobile && 'border-t border-line')}>
           <ResponsePanel
             loading={!!respState?.loading}
             response={respState?.response}

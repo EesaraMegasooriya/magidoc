@@ -85,6 +85,7 @@ export function VariableInput({
     <span className={cn('relative flex min-w-0', wrapperClassName)}>
       <span
         aria-hidden="true"
+        data-var-mirror
         className={cn('pointer-events-none absolute inset-0 z-10 flex items-center overflow-hidden whitespace-pre', textClassName, mirrorClassName)}
       >
         <span ref={mirror} className="text-fg">

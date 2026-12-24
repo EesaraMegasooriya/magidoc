@@ -1,10 +1,12 @@
 import axios from 'axios';
-import { AlertTriangle, Download, FileText, Maximize2, Minimize2, RefreshCw, Save, Trash2 } from 'lucide-react';
+import { AlertTriangle, Copy, Download, Ellipsis, FileText, Maximize2, Minimize2, RefreshCw, Save, Trash2 } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { useIsMobile } from '../../lib/useIsMobile';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useCollection, useDeletePage, useSavePage } from '../../api/hooks';
 import { CopyButton } from '../../components/CodeView';
 import { Markdown } from '../../components/Markdown';
-import { Button, EmptyState, FullPageSpinner, IconButton, Segmented } from '../../components/ui';
+import { Button, EmptyState, FullPageSpinner, IconButton, Menu, Segmented } from '../../components/ui';
 import { folderPath } from '../../lib/tree';
 import { downloadText, slug, timeAgo } from '../../lib/utils';
 import { confirm } from '../../store/confirm';
@@ -44,6 +46,11 @@ function PageEditor({ page, detail, tabKey }: Readonly<{ page: CollectionPage; d
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const editor = useMarkdownEditor(textareaRef);
   const table = useTableEditor(textareaRef);
+  const mobile = useIsMobile();
+  // Split view needs two columns; phones fall back to Write
+  useEffect(() => {
+    if (mobile && mode === 'split') setMode('write');
+  }, [mobile, mode]);
   const editing = canEdit && mode !== 'preview';
   const [conflict, setConflict] = useState(false);
 
@@ -105,14 +112,32 @@ function PageEditor({ page, detail, tabKey }: Readonly<{ page: CollectionPage; d
     if (latest) persist(latest.version);
   };
 
+  const download = () => downloadText(`${slug(draft.name || page.name) || 'document'}.md`, draft.content, 'text/markdown;charset=utf-8');
+  const remove = async () => {
+    if (await confirm({ title: `Delete “${page.name}”?`, message: 'It will be removed for everyone in this workspace.', confirmText: 'Delete', danger: true }))
+      del.mutate(
+        { id, collectionId: page.collectionId },
+        {
+          onSuccess: () => {
+            clearDraft(id);
+            closeTab(wsId, tabKey);
+          },
+        },
+      );
+  };
+  const copyAll = () =>
+    navigator.clipboard.writeText(draft.content).then(
+      () => toast.success('Copied'),
+      () => toast.error('Could not copy'),
+    );
   const stats = docStats(draft.content);
   const where = [detail.collection.name, folderPath(detail.folders, page.folderId)].filter(Boolean).join(' / ');
 
   return (
     <div className={clsx('flex min-h-0 flex-col bg-bg', focusMode ? 'fixed inset-0 z-50' : 'h-full')} data-doc-editor>
       {/* Header */}
-      <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-2.5">
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-info-soft text-info">
+      <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-2.5 max-md:flex-nowrap max-md:gap-2 max-md:px-3">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-info-soft text-info max-md:hidden">
           <FileText className="size-4" />
         </span>
         <div className="min-w-0 flex-1">
@@ -125,35 +150,45 @@ function PageEditor({ page, detail, tabKey }: Readonly<{ page: CollectionPage; d
             aria-label="Document name"
             maxLength={200}
           />
-          <p className="text-xs text-muted">
+          <p className="text-xs text-muted max-md:truncate">
             Edited {timeAgo(page.updatedAt)}
             {page.updatedByName ? ` by ${page.updatedByName}` : ''}
             {dirty && <span className="font-medium text-warning"> · Unsaved changes</span>}
           </p>
         </div>
-        <div className="flex items-center gap-1">
+        {/* Phones: Save stays visible, the rest goes into a menu */}
+        <div className="flex shrink-0 items-center gap-1 md:hidden">
+          {canEdit && (
+            <Button size="md" variant={dirty ? 'primary' : 'secondary'} icon={<Save />} disabled={!dirty} loading={save.isPending} onClick={onSave} aria-label="Save">
+              Save
+            </Button>
+          )}
+          <Menu
+            align="right"
+            items={[
+              { label: 'Copy Markdown', icon: <Copy />, onClick: () => void copyAll() },
+              { label: 'Download (.md)', icon: <Download />, onClick: download },
+              ...(canEdit ? ['divider' as const, { label: 'Delete document', icon: <Trash2 />, danger: true, onClick: () => void remove() }] : []),
+            ]}
+            trigger={(open) => (
+              <IconButton label="Document actions" onClick={open} className="size-9">
+                <Ellipsis />
+              </IconButton>
+            )}
+          />
+        </div>
+        <div className="flex items-center gap-1 max-md:hidden">
           <CopyButton text={draft.content} label="Copy" />
           <IconButton
             label="Download as Markdown (.md)"
-            onClick={() => downloadText(`${slug(draft.name || page.name) || 'document'}.md`, draft.content, 'text/markdown;charset=utf-8')}
+            onClick={download}
           >
             <Download />
           </IconButton>
           {canEdit && (
             <IconButton
               label="Delete document"
-              onClick={async () => {
-                if (await confirm({ title: `Delete “${page.name}”?`, message: 'It will be removed for everyone in this workspace.', confirmText: 'Delete', danger: true }))
-                  del.mutate(
-                    { id, collectionId: page.collectionId },
-                    {
-                      onSuccess: () => {
-                        clearDraft(id);
-                        closeTab(wsId, tabKey);
-                      },
-                    },
-                  );
-              }}
+              onClick={remove}
             >
               <Trash2 />
             </IconButton>
@@ -191,13 +226,14 @@ function PageEditor({ page, detail, tabKey }: Readonly<{ page: CollectionPage; d
             onChange={setMode}
             options={[
               { value: 'write', label: 'Write' },
-              { value: 'split', label: 'Split' },
+              ...(mobile ? [] : [{ value: 'split' as const, label: 'Split' }]),
               { value: 'preview', label: 'Preview' },
             ]}
           />
         )}
         <span className="ml-auto text-[11px] tabular-nums text-faint" data-doc-stats>
-          {stats.words.toLocaleString()} word{stats.words === 1 ? '' : 's'} · {stats.minutes} min read · {stats.chars.toLocaleString()} characters
+          {stats.words.toLocaleString()} word{stats.words === 1 ? '' : 's'}
+          <span className="max-md:hidden"> · {stats.minutes} min read · {stats.chars.toLocaleString()} characters</span>
         </span>
         <IconButton label={focusMode ? 'Exit focus mode (Esc)' : 'Focus mode'} size="sm" onClick={() => setFocusMode((v) => !v)}>
           {focusMode ? <Minimize2 /> : <Maximize2 />}
@@ -206,13 +242,13 @@ function PageEditor({ page, detail, tabKey }: Readonly<{ page: CollectionPage; d
 
       {/* Formatting */}
       {editing && (
-        <div className="border-b border-line px-3 py-1.5">
+        <div className="border-b border-line px-3 py-1.5 max-md:overflow-x-auto max-md:px-1.5 max-md:[scrollbar-width:none]">
           <MarkdownToolbar editor={editor} textareaRef={textareaRef} onOpenTable={table.open} onOpenGuide={() => setGuideOpen(true)} />
         </div>
       )}
 
       {/* Body */}
-      <div className={clsx('min-h-0 flex-1', editing && mode === 'split' ? 'grid grid-cols-1 gap-4 overflow-hidden p-4 lg:grid-cols-2' : 'overflow-auto p-4')}>
+      <div className={clsx('min-h-0 flex-1', editing && mode === 'split' ? 'grid grid-cols-1 gap-4 overflow-hidden p-4 lg:grid-cols-2' : 'overflow-auto p-4 max-md:p-3')}>
         {editing ? (
           <>
             <textarea
@@ -237,7 +273,7 @@ function PageEditor({ page, detail, tabKey }: Readonly<{ page: CollectionPage; d
             )}
           </>
         ) : draft.content.trim() ? (
-          <div className="mx-auto max-w-3xl rounded-xl border border-line bg-panel p-6" data-doc-preview>
+          <div className="mx-auto max-w-3xl rounded-xl border border-line bg-panel p-6 max-md:rounded-none max-md:border-0 max-md:bg-transparent max-md:px-1 max-md:py-0" data-doc-preview>
             <Markdown>{draft.content}</Markdown>
           </div>
         ) : (

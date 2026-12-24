@@ -111,7 +111,7 @@ export function StatusPicker({
       <StatusIcon status={status} />
     ) : (
       // Unmarked rows stay clean: the "add" affordance only appears on hover/focus.
-      <CirclePlus className="size-3.5 text-faint opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100" aria-hidden="true" />
+      <CirclePlus className="size-3.5 text-faint opacity-0 pointer-coarse:opacity-100 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100" aria-hidden="true" />
     );
   }
 

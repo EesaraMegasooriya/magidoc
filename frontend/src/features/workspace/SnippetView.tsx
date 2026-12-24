@@ -91,8 +91,8 @@ function SnippetEditor({ snippet, tabKey }: Readonly<{ snippet: Snippet; tabKey:
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* Header */}
-      <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-2.5">
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent-fg">
+      <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-2.5 max-md:gap-2 max-md:px-3">
+        <span className="flex size-9 shrink-0 max-md:hidden items-center justify-center rounded-lg bg-accent-soft text-accent-fg">
           {isNote ? <FileText className="size-4" /> : <Code2 className="size-4" />}
         </span>
         <div className="min-w-0 flex-1">
@@ -172,7 +172,7 @@ function SnippetEditor({ snippet, tabKey }: Readonly<{ snippet: Snippet; tabKey:
       )}
 
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2">
+      <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2 max-md:px-3">
         {canEdit ? (
           <Segmented
             variant="pill"

@@ -436,3 +436,35 @@ body {
   20% { opacity: 0.9; }
   100% { opacity: 0; transform: translateY(-180px) scale(1); }
 }
+
+/* ---------- Shared motion (all disabled by the prefers-reduced-motion rule above) ---------- */
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+/* Dialogs and the command palette: a short lift + fade */
+@keyframes pop-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+/* Dropdowns: fade + slight drop. No scale, so the menu's measured size and position stay exact. */
+@keyframes menu-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ---------- Phones (below 768px). Desktop styles are untouched. ---------- */
+@keyframes sheet-up {
+  from { transform: translateY(100%); }
+  to { transform: none; }
+}
+@media (max-width: 767px) {
+  /* iOS zooms into inputs smaller than 16px when they're focused */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea {
+    font-size: 16px !important;
+  }
+  /* …and the {{variable}} highlight layer drawn over those inputs must use the same size to stay aligned */
+  [data-var-mirror] { font-size: 16px !important; }
+  /* No grey flash on tap; momentum scrolling everywhere */
+  * { -webkit-tap-highlight-color: transparent; }
+}

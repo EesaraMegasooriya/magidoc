@@ -113,7 +113,7 @@ export function KeyValueEditor({
                   {!isNew && !readOnly && (
                     <button
                       onClick={() => onChange(rows.filter((r) => r.id !== row.id))}
-                      className="rounded p-1 text-faint opacity-0 transition hover:text-danger group-hover:opacity-100 cursor-pointer"
+                      className="rounded p-1 text-faint opacity-0 pointer-coarse:opacity-100 transition hover:text-danger group-hover:opacity-100 cursor-pointer"
                       aria-label="Remove row"
                     >
                       <Trash2 className="size-3.5" />

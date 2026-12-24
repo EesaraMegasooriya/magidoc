@@ -1,5 +1,6 @@
 import clsx from 'clsx';
-import { ChevronRight, FileText, Folder as FolderIcon, Lock, Search } from 'lucide-react';
+import { ChevronRight, FileText, Folder as FolderIcon, ListTree, Lock, Search } from 'lucide-react';
+import { Modal } from '../../components/ui';
 import { useMemo, useState } from 'react';
 import { CodeView, CopyButton, tryPrettyJson } from '../../components/CodeView';
 import { Markdown } from '../../components/Markdown';
@@ -37,9 +38,15 @@ export function DocsView({ detail, workspaceName }: { detail: CollectionDetail; 
   const pages = detail.pages ?? [];
 
   const scrollTo = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  // Phones: the contents list opens as a sheet; picking an entry closes it, then scrolls there
+  const [tocOpen, setTocOpen] = useState(false);
+  const pickFromSheet = (id: string) => {
+    setTocOpen(false);
+    setTimeout(() => scrollTo(id), 220);
+  };
 
   return (
-    <div className="flex h-full min-h-0">
+    <div className="relative flex h-full min-h-0">
       <aside className="hidden w-72 shrink-0 flex-col border-r border-line bg-panel/60 lg:flex">
         <div className="p-4">
           {workspaceName && <p className="text-xs uppercase tracking-wide text-faint">{workspaceName}</p>}
@@ -61,10 +68,35 @@ export function DocsView({ detail, workspaceName }: { detail: CollectionDetail; 
         </nav>
       </aside>
 
+      <button
+        type="button"
+        onClick={() => setTocOpen(true)}
+        className="absolute bottom-[calc(1.25rem+env(safe-area-inset-bottom))] right-4 z-20 flex h-11 items-center gap-2 rounded-full bg-accent px-4 text-sm font-semibold text-on-accent shadow-lg shadow-accent/30 transition-transform active:scale-95 md:hidden cursor-pointer"
+        aria-label="Contents"
+        data-docs-toc
+      >
+        <ListTree className="size-4" /> Contents
+      </button>
+      <Modal open={tocOpen} onClose={() => setTocOpen(false)} title={collection.name} description={workspaceName}>
+        <div className="relative mb-3">
+          <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search endpoints"
+            aria-label="Search endpoints"
+            className="h-10 w-full rounded-lg border border-line bg-panel-2 pl-9 pr-3 placeholder:text-faint focus:outline-none"
+          />
+        </div>
+        <nav className="-mx-2" aria-label="Contents">
+          <NavNodes nodes={tree} folderId={null} pages={pages} depth={0} matches={matches} pageMatches={pageMatches} onPick={pickFromSheet} />
+        </nav>
+      </Modal>
+
       <div className="min-w-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-6xl px-6 py-10">
-          <header id="docs-top" className="scroll-mt-6 border-b border-line pb-8">
-            <h1 className="text-3xl font-bold tracking-tight">{collection.name}</h1>
+        <div className="mx-auto max-w-6xl px-6 py-10 max-md:px-4 max-md:pb-24 max-md:pt-6">
+          <header id="docs-top" className="scroll-mt-6 border-b border-line pb-8 max-md:pb-6">
+            <h1 className="text-3xl font-bold tracking-tight max-md:text-2xl">{collection.name}</h1>
             <p className="mt-2 text-sm text-muted">
               {requests.length} endpoints{pages.length > 0 && ` · ${pages.length} document${pages.length === 1 ? '' : 's'}`} · Updated {new Date(collection.updatedAt).toLocaleDateString()}
             </p>
@@ -80,13 +112,13 @@ export function DocsView({ detail, workspaceName }: { detail: CollectionDetail; 
             )}
           </header>
 
-          <div className="sticky top-0 z-10 -mx-6 flex items-center justify-end gap-1 border-b border-line bg-bg/90 px-6 py-2 backdrop-blur">
-            <span className="mr-2 text-xs text-faint">Code samples</span>
+          <div className="sticky top-0 z-10 -mx-6 flex items-center justify-end gap-1 border-b border-line bg-bg/90 px-6 py-2 backdrop-blur max-md:-mx-4 max-md:justify-start max-md:overflow-x-auto max-md:px-4 max-md:[scrollbar-width:none]">
+            <span className="mr-2 text-xs text-faint max-md:hidden">Code samples</span>
             {SNIPPET_LANGS.map((l) => (
               <button
                 key={l.id}
                 onClick={() => setLang(l.id)}
-                className={clsx('rounded-md px-2.5 py-1 text-xs font-medium transition cursor-pointer', lang === l.id ? 'bg-panel-3 text-fg' : 'text-muted hover:text-fg')}
+                className={clsx('rounded-md px-2.5 py-1 text-xs font-medium transition cursor-pointer max-md:shrink-0 max-md:py-1.5', lang === l.id ? 'bg-panel-3 text-fg' : 'text-muted hover:text-fg')}
               >
                 {l.label}
               </button>
@@ -127,7 +159,7 @@ function NavNodes({
           <div key={n.folder.id}>
             <button
               onClick={() => onPick(`folder-${n.folder.id}`)}
-              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs font-semibold uppercase tracking-wide text-muted hover:text-fg cursor-pointer"
+              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs font-semibold uppercase tracking-wide text-muted hover:text-fg cursor-pointer max-md:py-2.5"
               style={pad}
             >
               <FolderIcon className="size-3.5" /> {n.folder.name}
@@ -142,7 +174,7 @@ function NavNodes({
           <button
             key={p.id}
             onClick={() => onPick(`page-${p.id}`)}
-            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-muted hover:bg-panel-3 hover:text-fg cursor-pointer"
+            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-muted hover:bg-panel-3 hover:text-fg cursor-pointer max-md:py-2.5"
             style={pad}
           >
             <span className="flex w-9 shrink-0"><FileText className="size-3.5 text-info" /></span>
@@ -154,7 +186,7 @@ function NavNodes({
           <button
             key={n.request.id}
             onClick={() => onPick(`req-${n.request.id}`)}
-            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-muted hover:bg-panel-3 hover:text-fg cursor-pointer"
+            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-muted hover:bg-panel-3 hover:text-fg cursor-pointer max-md:py-2.5"
             style={pad}
           >
             <MethodText method={n.request.method} className="w-9 shrink-0" />

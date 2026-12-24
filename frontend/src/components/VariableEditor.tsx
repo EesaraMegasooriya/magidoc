@@ -115,7 +115,7 @@ export function VariableEditor({
                           >
                             {row.secret ? <Lock className="size-3.5" /> : <LockOpen className="size-3.5" />}
                           </button>
-                          <button className="rounded p-1 text-faint opacity-0 hover:text-danger group-hover:opacity-100 cursor-pointer" onClick={() => onChange(rows.filter((r) => r.id !== row.id))} title="Remove">
+                          <button className="rounded p-1 text-faint opacity-0 pointer-coarse:opacity-100 hover:text-danger group-hover:opacity-100 cursor-pointer" onClick={() => onChange(rows.filter((r) => r.id !== row.id))} title="Remove">
                             <Trash2 className="size-3.5" />
                           </button>
                         </>

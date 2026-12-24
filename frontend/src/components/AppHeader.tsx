@@ -46,7 +46,7 @@ export function AppHeader({ left, right, showNav = true }: { left?: ReactNode; r
   return (
     <header className="flex h-13 shrink-0 items-center gap-2 border-b border-line bg-panel px-3 sm:px-4">
       <Link to="/" className="shrink-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50" aria-label="MagiDoc home">
-        <Logo size={24} />
+        <Logo size={24} className={left ? 'max-md:[&>span:last-child]:hidden' : undefined} />
       </Link>
       {showNav && (
         <nav className="ml-2 hidden items-center gap-0.5 md:flex" aria-label="Main">
@@ -61,7 +61,10 @@ export function AppHeader({ left, right, showNav = true }: { left?: ReactNode; r
         </>
       )}
       <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5">{right}</div>
-      <ThemeToggle />
+      {/* On phones the theme is in the account menu, to keep the bar uncluttered */}
+      <span className="contents max-md:hidden">
+        <ThemeToggle />
+      </span>
       {user && (
         <Menu
           align="right"

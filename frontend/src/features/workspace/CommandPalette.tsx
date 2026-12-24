@@ -130,9 +130,9 @@ export function CommandPalette({ open, onClose, onImport }: { open: boolean; onC
 
   let lastGroup = '';
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-overlay p-4 pt-[12vh]" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-overlay p-4 pt-[12vh] max-md:p-2 max-md:pt-[max(0.5rem,env(safe-area-inset-top))]" onMouseDown={onClose}>
       <div
-        className="w-full max-w-xl overflow-hidden rounded-xl border border-line bg-panel shadow-2xl"
+        className="w-full max-w-xl overflow-hidden rounded-xl border border-line bg-panel shadow-2xl animate-[pop-in_160ms_cubic-bezier(0.2,0.8,0.2,1)]"
         onMouseDown={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"

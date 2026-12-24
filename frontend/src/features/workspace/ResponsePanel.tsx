@@ -45,7 +45,7 @@ export function ResponsePanel({
         <p className="text-sm text-muted">
           Hit <strong className="text-fg">Send</strong> to see the response
         </p>
-        <p className="text-xs text-faint">
+        <p className="text-xs text-faint max-md:hidden">
           <kbd className="rounded bg-panel-3 px-1.5 py-0.5 font-mono">⌘/Ctrl</kbd> + <kbd className="rounded bg-panel-3 px-1.5 py-0.5 font-mono">Enter</kbd>
         </p>
       </div>

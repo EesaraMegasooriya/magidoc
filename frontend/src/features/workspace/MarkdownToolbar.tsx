@@ -195,7 +195,7 @@ function Tool({ label: name, shortcut, onClick, children, pressed }: { label: st
       onMouseDown={(e) => e.preventDefault()} // keep the text selection
       onClick={onClick}
       className={clsx(
-        'inline-flex h-7 min-w-7 shrink-0 items-center justify-center gap-0.5 rounded-md px-1 text-muted transition-colors hover:bg-panel-3 hover:text-fg cursor-pointer',
+        'inline-flex h-7 min-w-7 shrink-0 items-center justify-center gap-0.5 rounded-md px-1 text-muted transition-colors hover:bg-panel-3 hover:text-fg cursor-pointer max-md:h-10 max-md:min-w-10 max-md:[&_svg]:size-[18px]',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 [&_svg]:size-4',
         pressed && 'bg-panel-3 text-fg',
       )}
@@ -289,7 +289,7 @@ export function MarkdownToolbar({
   const codeItems: MenuItem[] = langs.map(([l, name]) => ({ label: name, onClick: menuRun((s) => codeBlock(s, l)) }));
 
   return (
-    <div role="toolbar" aria-label="Formatting" className="flex flex-wrap items-center gap-0.5" data-md-toolbar>
+    <div role="toolbar" aria-label="Formatting" className="flex flex-wrap items-center gap-0.5 max-md:w-max max-md:flex-nowrap" data-md-toolbar>
       <Tool label="Undo" shortcut={`${MOD}Z`} onClick={() => history('undo')}>
         <Undo2 />
       </Tool>

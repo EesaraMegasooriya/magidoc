@@ -1,6 +1,7 @@
 import { cn as clsx } from '../lib/cn';
 import { Check, Loader2, Search, X } from 'lucide-react';
 import { avatarSvg, isAvatarCode } from '../lib/avatars';
+import { MOBILE_QUERY, useIsMobile } from '../lib/useIsMobile';
 import {
   cloneElement,
   isValidElement,
@@ -38,7 +39,7 @@ export function Button({
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       className={clsx(
-        'inline-flex select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-lg font-medium transition-colors cursor-pointer',
+        'inline-flex select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-lg font-medium transition-[color,background-color,border-color,box-shadow,transform] duration-150 cursor-pointer enabled:active:scale-[0.97]',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:ring-offset-1 focus-visible:ring-offset-bg',
         'disabled:cursor-not-allowed disabled:opacity-50',
         '[&_svg]:shrink-0',
@@ -211,17 +212,18 @@ export function Modal({
 
   if (!open) return null;
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-overlay p-4 pt-[8vh] backdrop-blur-[2px]" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-overlay p-4 pt-[8vh] backdrop-blur-[2px] animate-[fade-in_.16s_ease-out] max-md:items-end max-md:overflow-hidden max-md:p-0 max-md:pt-0" onMouseDown={onClose}>
       <div
         ref={panel}
         tabIndex={-1}
-        className={clsx('w-full rounded-xl border border-line bg-panel shadow-2xl outline-none', width)}
+        className={clsx('w-full rounded-xl border border-line bg-panel shadow-2xl outline-none', width, 'md:animate-[pop-in_.18s_cubic-bezier(.2,.8,.2,1)] max-md:flex max-md:max-h-[92dvh] max-md:max-w-none max-md:flex-col max-md:rounded-b-none max-md:rounded-t-2xl max-md:border-x-0 max-md:border-b-0 max-md:relative max-md:animate-[sheet-up_.22s_cubic-bezier(.2,.8,.2,1)]')}
         onMouseDown={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-label={typeof title === 'string' ? title : undefined}
       >
-        <div className="flex items-start justify-between gap-4 px-5 pb-1 pt-4">
+        <div className="flex items-start justify-between gap-4 px-5 pb-1 pt-4 max-md:shrink-0">
+          <span className="absolute left-1/2 top-1.5 h-1 w-10 -translate-x-1/2 rounded-full bg-line-strong md:hidden" aria-hidden="true" />
           <div className="min-w-0">
             <h2 className="text-[15px] font-semibold text-fg">{title}</h2>
             {description && <p className="mt-1 text-[13px] leading-relaxed text-muted">{description}</p>}
@@ -230,8 +232,8 @@ export function Modal({
             <X />
           </IconButton>
         </div>
-        {children && <div className="px-5 py-4">{children}</div>}
-        {footer && <div className="flex justify-end gap-2 rounded-b-xl border-t border-line bg-panel-2/60 px-5 py-3">{footer}</div>}
+        {children && <div className="px-5 py-4 max-md:min-h-0 max-md:flex-1 max-md:overflow-y-auto max-md:overscroll-contain">{children}</div>}
+        {footer && <div className="flex justify-end gap-2 rounded-b-xl border-t border-line bg-panel-2/60 px-5 py-3 max-md:shrink-0 max-md:flex-wrap max-md:rounded-none max-md:pb-[max(0.75rem,env(safe-area-inset-bottom))]">{footer}</div>}
       </div>
     </div>,
     document.body,
@@ -393,7 +395,7 @@ export function Segmented<T extends string>({
             aria-selected={value === o.value}
             onClick={() => onChange(o.value)}
             className={clsx(
-              'h-6.5 rounded-md px-2.5 text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50',
+              'h-6.5 rounded-md px-2.5 text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 max-md:h-8 max-md:px-3.5 max-md:text-[13px]',
               value === o.value ? 'bg-panel text-fg shadow-xs' : 'text-muted hover:text-fg',
             )}
           >
@@ -404,7 +406,7 @@ export function Segmented<T extends string>({
     );
   }
   return (
-    <div className={clsx('flex items-center gap-1', className)} role="tablist">
+    <div className={clsx('flex items-center gap-1 max-md:overflow-x-auto max-md:[scrollbar-width:none] max-md:[&::-webkit-scrollbar]:hidden', className)} role="tablist">
       {options.map((o) => (
         <button
           key={o.value}
@@ -413,7 +415,7 @@ export function Segmented<T extends string>({
           aria-selected={value === o.value}
           onClick={() => onChange(o.value)}
           className={clsx(
-            'relative inline-flex h-9 items-center gap-1.5 px-2.5 text-[13px] font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/50 rounded-md',
+            'relative inline-flex h-9 items-center gap-1.5 px-2.5 text-[13px] font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/50 rounded-md max-md:h-11 max-md:shrink-0 max-md:whitespace-nowrap',
             value === o.value ? 'text-fg' : 'text-muted hover:text-fg',
           )}
         >
@@ -421,7 +423,7 @@ export function Segmented<T extends string>({
           {!!o.count && (
             <span className={clsx('rounded px-1 text-[10.5px] tabular-nums', value === o.value ? 'bg-accent-soft text-accent-fg' : 'bg-panel-3 text-muted')}>{o.count}</span>
           )}
-          {value === o.value && <span className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-accent" />}
+          {value === o.value && <span className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-accent max-md:bottom-0" />}
         </button>
       ))}
     </div>
@@ -479,8 +481,18 @@ function MenuPopup({ x, y, items, width, onClose }: { x: number; y: number; item
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
+  const mobile = useIsMobile();
+
   useEffect(() => {
     const close = () => closeRef.current();
+    // Scrolling inside the menu itself (a long action sheet on phones) must not close it
+    const onScroll = (e: Event) => {
+      if (!list.current?.contains(e.target as Node)) close();
+    };
+    // Phone browsers resize the viewport when their toolbars slide; only close on real window resizes
+    const onResize = () => {
+      if (!window.matchMedia(MOBILE_QUERY).matches) close();
+    };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') return close();
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
@@ -491,28 +503,20 @@ function MenuPopup({ x, y, items, width, onClose }: { x: number; y: number; item
       buttons[next]?.focus();
     };
     window.addEventListener('mousedown', close);
-    window.addEventListener('resize', close);
-    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', onResize);
+    window.addEventListener('scroll', onScroll, true);
     window.addEventListener('keydown', onKey);
-    requestAnimationFrame(() => list.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus());
+    // Keyboard users start on the first item; on touch screens that would just look pre-selected
+    if (!window.matchMedia(MOBILE_QUERY).matches) requestAnimationFrame(() => list.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus());
     return () => {
       window.removeEventListener('mousedown', close);
-      window.removeEventListener('resize', close);
-      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('keydown', onKey);
     };
   }, []);
 
-  return createPortal(
-    <div
-      ref={list}
-      role="menu"
-      className="fixed z-[60] rounded-lg border border-line bg-panel p-1 shadow-xl"
-      style={{ left: x, top: y, width }}
-      onMouseDown={(e) => e.stopPropagation()}
-      onContextMenu={(e) => e.preventDefault()}
-    >
-      {items.map((item, i) =>
+  const entries = items.map((item, i) =>
         item === 'divider' ? (
           <div key={i} className="my-1 h-px bg-line" role="separator" />
         ) : (
@@ -528,7 +532,7 @@ function MenuPopup({ x, y, items, width, onClose }: { x: number; y: number; item
               item.onClick();
             }}
             className={clsx(
-              'flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-left text-[13px] transition-colors cursor-pointer focus:outline-none disabled:cursor-not-allowed disabled:opacity-40',
+              'flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-left text-[13px] transition-colors cursor-pointer focus:outline-none disabled:cursor-not-allowed disabled:opacity-40 max-md:h-12 max-md:gap-3 max-md:rounded-lg max-md:px-3 max-md:text-[15px]',
               item.danger ? 'text-danger hover:bg-danger-soft focus:bg-danger-soft' : 'text-fg hover:bg-panel-3 focus:bg-panel-3',
             )}
           >
@@ -538,7 +542,38 @@ function MenuPopup({ x, y, items, width, onClose }: { x: number; y: number; item
             {item.checked && <Check className="size-3.5 text-accent-fg" aria-hidden="true" />}
           </button>
         ),
-      )}
+      );
+
+  if (mobile) {
+    // Phones: an action sheet from the bottom. The backdrop takes the tap so nothing underneath gets clicked.
+    return createPortal(
+      <>
+        <div className="fixed inset-0 z-[59] animate-[fade-in_.16s_ease-out] bg-overlay" aria-hidden="true" onMouseDown={(e) => e.stopPropagation()} onClick={() => closeRef.current()} />
+        <div
+          ref={list}
+          role="menu"
+          className="fixed inset-x-0 bottom-0 z-[60] max-h-[75dvh] animate-[sheet-up_.22s_cubic-bezier(.2,.8,.2,1)] overflow-y-auto overscroll-contain rounded-t-2xl border-t border-line bg-panel px-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-5 shadow-2xl"
+          onMouseDown={(e) => e.stopPropagation()}
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          <span className="absolute left-1/2 top-2 h-1 w-10 -translate-x-1/2 rounded-full bg-line-strong" aria-hidden="true" />
+          {entries}
+        </div>
+      </>,
+      document.body,
+    );
+  }
+
+  return createPortal(
+    <div
+      ref={list}
+      role="menu"
+      className="fixed z-[60] animate-[menu-in_.14s_ease-out] rounded-lg border border-line bg-panel p-1 shadow-xl"
+      style={{ left: x, top: y, width }}
+      onMouseDown={(e) => e.stopPropagation()}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      {entries}
     </div>,
     document.body,
   );

@@ -1,5 +1,7 @@
 import clsx from 'clsx';
-import { BookOpen, Box, FileText, Globe2, Layers, NotebookPen, Plug, Plus, Settings, X } from 'lucide-react';
+import { BookOpen, Box, ChevronDown, FileText, Globe2, Layers, NotebookPen, Plug, Plus, Settings, X } from 'lucide-react';
+import { useState } from 'react';
+import { ContextMenu, Menu, type MenuItem } from '../../components/ui';
 import { useEnvironments } from '../../api/hooks';
 import { MethodText } from '../../components/MethodBadge';
 import { newDraft, sameDraft, toDraft } from '../../lib/request';
@@ -30,7 +32,9 @@ export function useNewScratch() {
 export function TabBar() {
   const { wsId } = useWs();
   const { tabs, active, envId } = useWsState(wsId);
-  const { setActive, closeTab, setEnv } = useWorkspaceStore();
+  const { setActive, closeTab, closeTabsWhere, setEnv } = useWorkspaceStore();
+  const clearRequestDraft = useWorkspaceStore((s) => s.clearDraft);
+  const [ctx, setCtx] = useState<{ x: number; y: number; tab: Tab } | null>(null);
   const drafts = useWorkspaceStore((s) => s.drafts);
   const { data: envs } = useEnvironments(wsId);
   const newScratch = useNewScratch();
@@ -89,11 +93,57 @@ export function TabBar() {
       });
       if (!ok) return;
     }
+    cleanUp(t);
+    closeTab(wsId, t.key);
+  };
+
+  /** What closing a tab releases: an open socket, and unsaved drafts. */
+  const cleanUp = (t: Tab) => {
     if (t.kind === 'websocket') forgetWs(t.id); // closing the tab disconnects the socket
     if (t.kind === 'snippet') clearSnippetDraft(t.id);
     if (t.kind === 'page') clearPageDraft(t.id);
-    closeTab(wsId, t.key);
+    if (t.kind === 'request' || t.kind === 'scratch') clearRequestDraft(t.id);
   };
+
+  /** Closes several tabs at once, asking once if any of them has unsaved changes. */
+  const closeMany = async (targets: Tab[]) => {
+    if (!targets.length) return;
+    const dirty = targets.filter(isDirty);
+    if (dirty.length) {
+      const names = dirty.slice(0, 3).map((t) => `“${t.title}”`).join(', ') + (dirty.length > 3 ? ` and ${dirty.length - 3} more` : '');
+      const ok = await confirm({
+        title: `Discard unsaved changes in ${dirty.length} tab${dirty.length === 1 ? '' : 's'}?`,
+        message: `${names} ${dirty.length === 1 ? 'has' : 'have'} changes that haven't been saved. Closing discards them.`,
+        confirmText: `Close ${targets.length} tab${targets.length === 1 ? '' : 's'}`,
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    targets.forEach(cleanUp);
+    const keys = new Set(targets.map((t) => t.key));
+    closeTabsWhere(wsId, (t) => keys.has(t.key));
+  };
+
+  const tabMenu = (t: Tab): (MenuItem | 'divider')[] => {
+    const i = tabs.findIndex((x) => x.key === t.key);
+    const saved = tabs.filter((x) => !isDirty(x));
+    return [
+      { label: 'Close', icon: <X />, onClick: () => void close(t) },
+      { label: 'Close others', onClick: () => void closeMany(tabs.filter((x) => x.key !== t.key)), disabled: tabs.length < 2 },
+      { label: 'Close tabs to the right', onClick: () => void closeMany(tabs.slice(i + 1)), disabled: i === tabs.length - 1 },
+      'divider',
+      { label: 'Close saved tabs', hint: saved.length ? String(saved.length) : undefined, onClick: () => void closeMany(saved), disabled: !saved.length },
+      { label: 'Close all', danger: true, onClick: () => void closeMany(tabs) },
+    ];
+  };
+
+  const activeTab = tabs.find((t) => t.key === active);
+  const barMenu: (MenuItem | 'divider')[] = [
+    { label: 'Close all tabs', icon: <X />, onClick: () => void closeMany(tabs), disabled: !tabs.length },
+    { label: 'Close saved tabs', onClick: () => void closeMany(tabs.filter((x) => !isDirty(x))), disabled: !tabs.some((x) => !isDirty(x)) },
+    { label: 'Close other tabs', onClick: () => activeTab && void closeMany(tabs.filter((x) => x.key !== activeTab.key)), disabled: !activeTab || tabs.length < 2 },
+    { label: 'Close tabs to the right', onClick: () => activeTab && void closeMany(tabs.slice(tabs.findIndex((x) => x.key === activeTab.key) + 1)), disabled: !activeTab || tabs[tabs.length - 1]?.key === activeTab.key },
+  ];
 
   const icon = (t: Tab) => {
     switch (t.kind) {
@@ -134,6 +184,11 @@ export function TabBar() {
             key={t.key}
             onClick={() => setActive(wsId, t.key)}
             onAuxClick={(e) => e.button === 1 && close(t)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setCtx({ x: e.clientX, y: e.clientY, tab: t });
+            }}
+            data-tab-key={t.key}
             className={clsx(
               'group relative flex max-w-56 shrink-0 cursor-pointer items-center gap-2 border-r border-line pl-3 pr-1.5 text-[13px] transition',
               active === t.key ? 'bg-bg text-fg' : 'text-muted hover:bg-panel-2 hover:text-fg',
@@ -166,6 +221,28 @@ export function TabBar() {
           <Plus className="size-4" />
         </button>
       </div>
+      {tabs.length > 0 && (
+        <div className="flex shrink-0 items-center border-l border-line px-1">
+          <Menu
+            align="right"
+            width={220}
+            items={barMenu}
+            trigger={(open) => (
+              <button
+                type="button"
+                onClick={open}
+                className="flex h-7 items-center gap-1 rounded-md px-1.5 text-xs text-muted hover:bg-panel-3 hover:text-fg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+                aria-label="Tab actions"
+                title="Close tabs…"
+              >
+                <span className="tabular-nums">{tabs.length}</span>
+                <ChevronDown className="size-3.5" />
+              </button>
+            )}
+          />
+        </div>
+      )}
+      {ctx && <ContextMenu x={ctx.x} y={ctx.y} items={tabMenu(ctx.tab)} onClose={() => setCtx(null)} />}
       <div className="flex shrink-0 items-center gap-2 border-l border-line px-3">
         <AgentIndicator />
         <Globe2 className="size-3.5 text-faint" />

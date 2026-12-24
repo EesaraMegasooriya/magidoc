@@ -5,7 +5,7 @@ test('holiday season: snow, logo hat and greeting; snow can be switched off and 
   await page.clock.install({ time: new Date(2026, 11, 24, 10, 0) });
   await page.goto('/login');
   await expect(page.locator('[data-snowfall]')).toBeAttached();
-  await expect(page.locator('svg[data-festive]').first()).toBeAttached();
+  await expect(page.locator('[data-logo][data-festive]').first()).toBeAttached();
 
   await register(page, 'Holly Day', uniqueEmail('holly'));
   await expect(page.locator('[data-holiday-greeting]')).toHaveText(/Happy holidays from MagiDoc/);
@@ -44,5 +44,5 @@ test('outside the season everything is back to normal', async ({ page }) => {
   await expect(page.locator('[data-holiday-greeting]')).toHaveCount(0);
   await expect(page.locator('[data-snowfall]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Snow (on|off)$/ })).toHaveCount(0);
-  await expect(page.locator('svg[data-festive]')).toHaveCount(0);
+  await expect(page.locator('[data-logo][data-festive]')).toHaveCount(0);
 });

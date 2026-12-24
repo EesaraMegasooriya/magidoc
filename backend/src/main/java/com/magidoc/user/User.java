@@ -25,6 +25,10 @@ public class User extends BaseEntity {
     @Column(name = "avatar_color")
     private String avatarColor;
 
+    /** Illustrated profile picture code ("v1:<seed>"); null shows initials on avatarColor. */
+    @Column(length = 40)
+    private String avatar;
+
     /** Embedded in every token; incrementing it revokes all of the user's sessions. */
     @Column(name = "token_version", nullable = false)
     private int tokenVersion;

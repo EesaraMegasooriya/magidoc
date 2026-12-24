@@ -1,5 +1,6 @@
 import { cn as clsx } from '../lib/cn';
 import { Check, Loader2, Search, X } from 'lucide-react';
+import { avatarSvg, isAvatarCode } from '../lib/avatars';
 import {
   cloneElement,
   isValidElement,
@@ -239,7 +240,25 @@ export function Modal({
 
 /* ----------------------------------------------------------- Display atoms */
 
-export function Avatar({ name, color, size = 28 }: { name: string; color?: string | null; size?: number }) {
+/**
+ * A person's picture: their illustrated avatar when they have one, otherwise initials on their colour.
+ * The illustration is drawn from a code by lib/avatars.ts (fixed shapes only — no user content in the SVG).
+ */
+export function Avatar({ name, color, avatar, size = 28 }: { name: string; color?: string | null; avatar?: string | null; size?: number }) {
+  const uid = useId();
+  if (isAvatarCode(avatar)) {
+    return (
+      <span
+        className="inline-flex shrink-0 select-none overflow-hidden rounded-full"
+        style={{ width: size, height: size }}
+        title={name}
+        aria-hidden="true"
+        data-avatar={avatar}
+        // eslint-disable-next-line react/no-danger -- markup is built only from lib/avatars.ts constants
+        dangerouslySetInnerHTML={{ __html: avatarSvg(avatar, `av${uid}`) }}
+      />
+    );
+  }
   const initials = name
     .split(/\s+/)
     .filter(Boolean)
@@ -249,7 +268,7 @@ export function Avatar({ name, color, size = 28 }: { name: string; color?: strin
   return (
     <span
       className="inline-flex shrink-0 select-none items-center justify-center rounded-full font-semibold text-white"
-      style={{ width: size, height: size, fontSize: Math.max(10, size * 0.38), background: color ?? '#7c5cff' }}
+      style={{ width: size, height: size, fontSize: Math.max(10, size * 0.38), background: color ?? '#086bff' }}
       title={name}
       aria-hidden="true"
     >
@@ -426,11 +445,42 @@ export interface MenuItem {
 export function Menu({ trigger, items, align = 'left', width = 210 }: { trigger: (open: () => void) => ReactNode; items: (MenuItem | 'divider')[]; align?: 'left' | 'right'; width?: number }) {
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   const anchor = useRef<HTMLSpanElement>(null);
+
+  const open = () => {
+    const r = anchor.current?.getBoundingClientRect();
+    if (!r) return;
+    const x = align === 'right' ? r.right - width : r.left;
+    const estimatedHeight = items.reduce((h, i) => h + (i === 'divider' ? 9 : 32), 8);
+    const y = r.bottom + 4 + estimatedHeight > window.innerHeight ? Math.max(8, r.top - 4 - estimatedHeight) : r.bottom + 4;
+    setPos({ x: Math.max(8, Math.min(x, window.innerWidth - width - 8)), y });
+  };
+
+  return (
+    <>
+      <span ref={anchor} className="inline-flex" onClick={(e) => e.stopPropagation()}>
+        {trigger(open)}
+      </span>
+      {pos && <MenuPopup x={pos.x} y={pos.y} items={items} width={width} onClose={() => setPos(null)} />}
+    </>
+  );
+}
+
+/** A menu opened at a point, e.g. on right-click. Kept inside the window. */
+export function ContextMenu({ x, y, items, width = 220, onClose }: { x: number; y: number; items: (MenuItem | 'divider')[]; width?: number; onClose: () => void }) {
+  const estimatedHeight = items.reduce((h, i) => h + (i === 'divider' ? 9 : 32), 8);
+  const left = Math.max(8, Math.min(x, window.innerWidth - width - 8));
+  const top = y + estimatedHeight > window.innerHeight - 8 ? Math.max(8, y - estimatedHeight) : y;
+  return <MenuPopup x={left} y={top} items={items} width={width} onClose={onClose} />;
+}
+
+/** The menu list: closes on outside click, Esc, scroll or resize; arrow keys move between items. */
+function MenuPopup({ x, y, items, width, onClose }: { x: number; y: number; items: (MenuItem | 'divider')[]; width: number; onClose: () => void }) {
   const list = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
 
   useEffect(() => {
-    if (!pos) return;
-    const close = () => setPos(null);
+    const close = () => closeRef.current();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') return close();
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
@@ -451,62 +501,46 @@ export function Menu({ trigger, items, align = 'left', width = 210 }: { trigger:
       window.removeEventListener('scroll', close, true);
       window.removeEventListener('keydown', onKey);
     };
-  }, [pos]);
+  }, []);
 
-  const open = () => {
-    const r = anchor.current?.getBoundingClientRect();
-    if (!r) return;
-    const x = align === 'right' ? r.right - width : r.left;
-    const estimatedHeight = items.reduce((h, i) => h + (i === 'divider' ? 9 : 32), 8);
-    const y = r.bottom + 4 + estimatedHeight > window.innerHeight ? Math.max(8, r.top - 4 - estimatedHeight) : r.bottom + 4;
-    setPos({ x: Math.max(8, Math.min(x, window.innerWidth - width - 8)), y });
-  };
-
-  return (
-    <>
-      <span ref={anchor} className="inline-flex" onClick={(e) => e.stopPropagation()}>
-        {trigger(open)}
-      </span>
-      {pos &&
-        createPortal(
-          <div
-            ref={list}
-            role="menu"
-            className="fixed z-[60] rounded-lg border border-line bg-panel p-1 shadow-xl"
-            style={{ left: pos.x, top: pos.y, width }}
-            onMouseDown={(e) => e.stopPropagation()}
-          >
-            {items.map((item, i) =>
-              item === 'divider' ? (
-                <div key={i} className="my-1 h-px bg-line" role="separator" />
-              ) : (
-                <button
-                  key={i}
-                  type="button"
-                  role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
-                  aria-checked={item.checked}
-                  disabled={item.disabled}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setPos(null);
-                    item.onClick();
-                  }}
-                  className={clsx(
-                    'flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-left text-[13px] transition-colors cursor-pointer focus:outline-none disabled:cursor-not-allowed disabled:opacity-40',
-                    item.danger ? 'text-danger hover:bg-danger-soft focus:bg-danger-soft' : 'text-fg hover:bg-panel-3 focus:bg-panel-3',
-                  )}
-                >
-                  {item.icon && <span className={clsx('[&>svg]:size-4', item.danger ? 'text-danger' : 'text-muted')}>{item.icon}</span>}
-                  <span className="flex-1 truncate">{item.label}</span>
-                  {item.hint && <span className="text-[11px] text-faint">{item.hint}</span>}
-                  {item.checked && <Check className="size-3.5 text-accent-fg" aria-hidden="true" />}
-                </button>
-              ),
+  return createPortal(
+    <div
+      ref={list}
+      role="menu"
+      className="fixed z-[60] rounded-lg border border-line bg-panel p-1 shadow-xl"
+      style={{ left: x, top: y, width }}
+      onMouseDown={(e) => e.stopPropagation()}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      {items.map((item, i) =>
+        item === 'divider' ? (
+          <div key={i} className="my-1 h-px bg-line" role="separator" />
+        ) : (
+          <button
+            key={i}
+            type="button"
+            role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
+            aria-checked={item.checked}
+            disabled={item.disabled}
+            onClick={(e) => {
+              e.stopPropagation();
+              closeRef.current();
+              item.onClick();
+            }}
+            className={clsx(
+              'flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-left text-[13px] transition-colors cursor-pointer focus:outline-none disabled:cursor-not-allowed disabled:opacity-40',
+              item.danger ? 'text-danger hover:bg-danger-soft focus:bg-danger-soft' : 'text-fg hover:bg-panel-3 focus:bg-panel-3',
             )}
-          </div>,
-          document.body,
-        )}
-    </>
+          >
+            {item.icon && <span className={clsx('[&>svg]:size-4', item.danger ? 'text-danger' : 'text-muted')}>{item.icon}</span>}
+            <span className="flex-1 truncate">{item.label}</span>
+            {item.hint && <span className="text-[11px] text-faint">{item.hint}</span>}
+            {item.checked && <Check className="size-3.5 text-accent-fg" aria-hidden="true" />}
+          </button>
+        ),
+      )}
+    </div>,
+    document.body,
   );
 }
 

@@ -103,7 +103,7 @@ export const authApi = {
 };
 
 export const useUpdateProfile = () =>
-  useApiMutation((v: { name: string; avatarColor?: string }) => api.put<User>('/users/me', v).then((r) => r.data), {
+  useApiMutation((v: { name: string; avatarColor?: string; avatar?: string }) => api.put<User>('/users/me', v).then((r) => r.data), {
     success: 'Profile updated',
   });
 

@@ -107,7 +107,7 @@ function SnippetEditor({ snippet, tabKey }: Readonly<{ snippet: Snippet; tabKey:
           <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted">
             {snippet.createdBy && (
               <span className="inline-flex items-center gap-1.5">
-                <Avatar name={snippet.createdBy.name} color={snippet.createdBy.avatarColor} size={16} />
+                <Avatar name={snippet.createdBy.name} color={snippet.createdBy.avatarColor} avatar={snippet.createdBy.avatar} size={16} />
                 {snippet.createdBy.name}
               </span>
             )}

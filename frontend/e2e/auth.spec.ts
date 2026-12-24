@@ -46,7 +46,9 @@ test('recovery codes reset a forgotten password', async ({ page }) => {
   await signOut(page);
   await page.getByRole('link', { name: 'Forgot password?' }).click();
   await expect(page).toHaveURL(/\/reset-password$/);
-  await page.getByLabel('Email').fill(email);
+  // The URL changes before the new page renders; wait for it, and match the label exactly ("Work email" is on the sign-in page).
+  await expect(page.getByRole('heading', { name: 'Reset your password' })).toBeVisible();
+  await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByLabel('Recovery code').fill(code.toLowerCase());
   await page.getByLabel('New password', { exact: true }).fill('a-brand-new-pass');
   await page.getByLabel('Confirm new password').fill('a-brand-new-pass');

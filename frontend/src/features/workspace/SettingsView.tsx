@@ -275,7 +275,7 @@ function MembersSection() {
         <ul className="divide-y divide-line">
           {data.members.map((m) => (
             <li key={m.id} className="flex items-center gap-3 py-3">
-              <Avatar name={m.name} color={m.avatarColor} size={34} />
+              <Avatar name={m.name} color={m.avatarColor} avatar={m.avatar} size={34} />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">
                   {m.name} {m.userId === me?.id && <span className="text-faint">(you)</span>}
@@ -372,7 +372,7 @@ function ActivitySection() {
           {data.map((a) => (
             <li key={a.id} className="relative">
               <span className="absolute -left-[37px] top-0">
-                <Avatar name={a.userName} color={a.userColor} size={24} />
+                <Avatar name={a.userName} color={a.userColor} avatar={a.userAvatar} size={24} />
               </span>
               <p className="text-sm">
                 <span className="font-medium">{a.userName}</span> <span className="text-muted">{a.action} {a.targetType}</span>{' '}

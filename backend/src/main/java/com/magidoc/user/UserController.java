@@ -36,8 +36,10 @@ public class UserController {
     private final SessionCookies cookies;
     private final RecoveryCodeService recoveryCodes;
 
+    /** avatar: an illustrated picture code ("v1:<seed>"), or "" to show initials instead; omit to keep the current one. */
     public record UpdateProfile(@NotBlank @Size(max = 120) String name,
-                                @Pattern(regexp = "^#[0-9a-fA-F]{6}$", message = "must be a hex color") String avatarColor) {
+                                @Pattern(regexp = "^#[0-9a-fA-F]{6}$", message = "must be a hex color") String avatarColor,
+                                @Pattern(regexp = "^$|" + Avatars.PATTERN, message = "is not a valid avatar") String avatar) {
     }
 
     public record ChangePassword(@NotBlank String currentPassword,
@@ -62,6 +64,9 @@ public class UserController {
         u.setName(req.name().trim());
         if (req.avatarColor() != null) {
             u.setAvatarColor(req.avatarColor());
+        }
+        if (req.avatar() != null) {
+            u.setAvatar(req.avatar().isEmpty() ? null : req.avatar());
         }
         return UserDto.from(u);
     }

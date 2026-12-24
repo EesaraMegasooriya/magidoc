@@ -603,6 +603,42 @@ class MagiDocIntegrationTest {
         call(delete("/api/pages/" + guideId), token, null, 404);
     }
 
+    @Autowired
+    com.magidoc.user.UserRepository userRepository;
+
+    @Autowired
+    com.magidoc.user.AvatarBackfill avatarBackfill;
+
+    @Test
+    void everyoneGetsAnIllustratedAvatarAndCanChangeIt() throws Exception {
+        String email = "ava-" + UUID.randomUUID().toString().substring(0, 8) + "@example.com";
+        String token = register("Ava", email);
+        JsonNode me = call(get("/api/users/me"), token, null, 200);
+        assertThat(me.get("avatar").asText()).matches("v1:[a-z0-9]{10}");     // random one on sign-up
+
+        JsonNode changed = call(put("/api/users/me"), token, "{\"name\":\"Ava\",\"avatar\":\"v1:abc123xyz\"}", 200);
+        assertThat(changed.get("avatar").asText()).isEqualTo("v1:abc123xyz");
+        call(put("/api/users/me"), token, "{\"name\":\"Ava\",\"avatar\":\"<svg onload=x>\"}", 400);
+        call(put("/api/users/me"), token, "{\"name\":\"Ava\",\"avatar\":\"v2:abc123xyz\"}", 400);
+        assertThat(call(put("/api/users/me"), token, "{\"name\":\"Ava B\"}", 200).get("avatar").asText())
+                .isEqualTo("v1:abc123xyz");                                      // omitted = unchanged
+        assertThat(call(put("/api/users/me"), token, "{\"name\":\"Ava\",\"avatar\":\"\"}", 200).get("avatar").isNull())
+                .isTrue();                                                       // "" = initials
+
+        // Teammates see it
+        call(put("/api/users/me"), token, "{\"name\":\"Ava\",\"avatar\":\"v1:teammate1\"}", 200);
+        String wsId = call(post("/api/workspaces"), token, "{\"name\":\"Pics\"}", 201).get("id").asText();
+        assertThat(call(get("/api/workspaces/" + wsId + "/members"), token, null, 200).get("members").get(0).get("avatar").asText())
+                .isEqualTo("v1:teammate1");
+
+        // Accounts from before avatars existed get a random one at start-up
+        var u = userRepository.findByEmailIgnoreCase(email).orElseThrow();
+        u.setAvatar(null);
+        userRepository.saveAndFlush(u);
+        avatarBackfill.run(null);
+        assertThat(userRepository.findByEmailIgnoreCase(email).orElseThrow().getAvatar()).matches("v1:[a-z0-9]{10}");
+    }
+
     private static String pageContent(JsonNode detail, String name) {
         for (JsonNode p : detail.get("pages")) if (p.get("name").asText().equals(name)) return p.get("content").asText();
         throw new AssertionError("no document " + name);

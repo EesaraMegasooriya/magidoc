@@ -75,7 +75,7 @@ public class TeamService {
                 .map(m -> {
                     User u = usersById.get(m.getUserId());
                     return new TeamMemberDto(m.getId(), u.getId(), u.getName(), u.getEmail(), u.getAvatarColor(),
-                            m.getRole(), m.getCreatedAt());
+                            m.getRole(), m.getCreatedAt(), u.getAvatar());
                 }).toList();
 
         List<WorkspaceTeam> wts = workspaceTeams.findByTeamId(teamId);
@@ -121,7 +121,7 @@ public class TeamService {
         m.setRole(req.role());
         m = teamMembers.save(m);
         return new TeamMemberDto(m.getId(), u.getId(), u.getName(), u.getEmail(), u.getAvatarColor(), m.getRole(),
-                m.getCreatedAt());
+                m.getCreatedAt(), u.getAvatar());
     }
 
     @Transactional

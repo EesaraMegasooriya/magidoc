@@ -52,7 +52,7 @@ public class SnippetController {
     private final UserRepository users;
     private final ActivityService activity;
 
-    public record Person(UUID id, String name, String avatarColor) {
+    public record Person(UUID id, String name, String avatarColor, String avatar) {
     }
 
     public record SnippetSummary(UUID id, String title, Snippet.Kind kind, String language, boolean pinned,
@@ -186,7 +186,7 @@ public class SnippetController {
 
     private static Person person(Map<UUID, User> people, UUID id) {
         User u = id == null ? null : people.get(id);
-        return u == null ? null : new Person(u.getId(), u.getName(), u.getAvatarColor());
+        return u == null ? null : new Person(u.getId(), u.getName(), u.getAvatarColor(), u.getAvatar());
     }
 
     private static String preview(String content) {

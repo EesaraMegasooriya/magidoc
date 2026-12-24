@@ -89,7 +89,10 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
             </pre>
           </div>
         </div>
-        <p className="relative text-xs text-faint">© {new Date().getFullYear()} MagiDoc</p>
+        <p className="relative text-xs text-faint">
+          © {new Date().getFullYear()} MagiDoc · by EM ·{' '}
+          <Link to="/about" className="hover:text-fg hover:underline">About</Link>
+        </p>
       </aside>
 
       {/* Form */}

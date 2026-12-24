@@ -13,6 +13,8 @@ export interface User {
   email: string;
   name: string;
   avatarColor: string | null;
+  /** Illustrated picture code ("v1:<seed>"); null = initials. */
+  avatar?: string | null;
   createdAt: string;
 }
 
@@ -209,6 +211,8 @@ export interface Member {
   name: string;
   email: string;
   avatarColor: string | null;
+  /** Illustrated picture code ("v1:<seed>"); null = initials. */
+  avatar?: string | null;
   role: Role;
   createdAt: string;
 }
@@ -296,6 +300,8 @@ export interface Person {
   id: string;
   name: string;
   avatarColor: string | null;
+  /** Illustrated picture code ("v1:<seed>"); null = initials. */
+  avatar?: string | null;
 }
 
 export interface SnippetSummary {
@@ -343,6 +349,8 @@ export interface TeamMember {
   name: string;
   email: string;
   avatarColor: string | null;
+  /** Illustrated picture code ("v1:<seed>"); null = initials. */
+  avatar?: string | null;
   role: TeamRole;
   createdAt: string;
 }
@@ -358,6 +366,7 @@ export interface Activity {
   userId: string | null;
   userName: string;
   userColor: string | null;
+  userAvatar?: string | null;
   action: string;
   targetType: string;
   targetName: string | null;

@@ -22,7 +22,7 @@ public final class WorkspaceDtos {
     }
 
     public record MemberDto(UUID id, UUID userId, String name, String email, String avatarColor,
-                            WorkspaceRole role, Instant createdAt) {
+                            WorkspaceRole role, Instant createdAt, String avatar) {
     }
 
     public record WorkspaceTeamDto(UUID id, UUID teamId, String teamName, long memberCount,

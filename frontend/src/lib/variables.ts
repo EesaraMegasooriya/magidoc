@@ -121,3 +121,52 @@ export function variableRowStatus(row: Variable, rows: Variable[]): RowStatus | 
   if (row.value === '') return { level: 'warn', message: `Empty value: {{${key}}} will be sent as an empty string.` };
   return { level: 'ok', message: `Ready: use it as {{${key}}}.` };
 }
+
+export interface VarCompletion {
+  /** The whole field text after completing. */
+  text: string;
+  /** Where the caret goes (after the closing braces). */
+  caret: number;
+  /** Faint text to show after the caret before accepting (only when it simply continues what was typed). */
+  ghost: string;
+  /** The variable that will be inserted. */
+  name: string;
+}
+
+const PURE_VAR = /^\{\{\s*([\w.\-$]+)\s*\}\}$/;
+
+/**
+ * What pressing Tab would insert in a variable-aware field, or null (then Tab moves focus as usual).
+ *  - Empty field whose placeholder is a single variable, e.g. "{{accessToken}}" → fill in the placeholder.
+ *  - Caret right after an unfinished "{{par" → complete to the best matching defined variable, e.g. "{{partnerId}}".
+ *    Matching ignores case; exact-case prefixes win, then shorter names, then alphabetical.
+ */
+export function completeVariable(value: string, caret: number, scope: VarMap | undefined, placeholder?: string): VarCompletion | null {
+  if (value === '' && placeholder && PURE_VAR.test(placeholder.trim())) {
+    const text = placeholder.trim();
+    return { text, caret: text.length, ghost: '', name: PURE_VAR.exec(text)![1] };
+  }
+  if (!scope) return null;
+  const before = value.slice(0, caret);
+  const open = /\{\{\s*([\w.\-$]*)$/.exec(before);
+  if (!open) return null;
+  const partial = open[1];
+  const lower = partial.toLowerCase();
+  const names = Object.keys(scope).filter((n) => n.toLowerCase().startsWith(lower));
+  if (!names.length) return null;
+  names.sort((a, b) => {
+    const ea = a.startsWith(partial) ? 0 : 1;
+    const eb = b.startsWith(partial) ? 0 : 1;
+    return ea - eb || a.length - b.length || a.localeCompare(b);
+  });
+  const name = names[0];
+  const after = value.slice(caret);
+  const closes = /^\s*\}\}/.exec(after); // already closed later on ("{{acc}}" with the caret before "}}")
+  const head = before.slice(0, before.length - partial.length) + name;
+  const text = head + (closes ? '' : '}}') + after;
+  const newCaret = closes ? head.length + closes[0].length : head.length + 2;
+  // Nothing to add: the full name is already typed and closed.
+  if (text === value && newCaret === caret) return null;
+  const ghost = name.startsWith(partial) ? name.slice(partial.length) + (closes ? '' : '}}') : '';
+  return { text, caret: newCaret, ghost, name };
+}

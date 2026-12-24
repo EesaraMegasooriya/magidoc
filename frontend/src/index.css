@@ -28,6 +28,7 @@
   --color-accent-soft: var(--accent-soft);
   --color-accent-fg: var(--accent-fg);
   --color-on-accent: var(--on-accent);
+  --color-highlight: var(--highlight);
 
   --color-success: var(--success);
   --color-success-soft: var(--success-soft);
@@ -48,32 +49,35 @@
 }
 
 :root {
+  /* Light theme — same blue/cyan identity as the dark brand theme. */
   color-scheme: light;
-  --bg: #f6f6f8;
+  --bg: #f4f7ff;
   --surface: #ffffff;
-  --surface-2: #f3f3f6;
-  --surface-3: #e9e9ee;
-  --border: #e3e3e9;
-  --border-strong: #cfcfd8;
-  --fg: #16161d;
-  --muted: #5b5b6b;
-  --faint: #8a8a99;
-  --overlay: rgb(15 15 25 / 0.45);
+  --surface-2: #eef3ff;
+  --surface-3: #e2eafb;
+  --border: #dce4f5;
+  --border-strong: #c3cfea;
+  --fg: #0b1236;
+  --muted: #4a5878;
+  --faint: #7f8ba8;
+  --overlay: rgb(5 11 42 / 0.45);
 
-  --accent: #6d4aff;
-  --accent-strong: #5b36f2;
-  --accent-soft: rgb(109 74 255 / 0.09);
-  --accent-fg: #5634e0;
+  --accent: #086bff;          /* Electric Blue — primary actions */
+  --accent-strong: #0057d9;
+  --accent-soft: rgb(8 107 255 / 0.09);
+  --accent-fg: #0052cc;       /* blue text/links, readable on white */
   --on-accent: #ffffff;
+  --highlight: #0891b2;       /* Cyan — highlights */
 
+  /* Status colours are used for {{variable}} states and responses: keep them distinct from the brand blue. */
   --success: #047857;
   --success-soft: rgb(5 150 105 / 0.1);
   --warning: #b45309;
   --warning-soft: rgb(217 119 6 / 0.12);
   --danger: #c81e3a;
   --danger-soft: rgb(225 29 72 / 0.09);
-  --info: #0369a1;
-  --info-soft: rgb(2 132 199 / 0.1);
+  --info: #0e7490;
+  --info-soft: rgb(8 145 178 / 0.1);
 
   --m-get: #047857;
   --m-post: #b45309;
@@ -83,8 +87,8 @@
   --m-head: #0f766e;
   --m-options: #be185d;
 
-  --code-bg: #fbfbfc;
-  --j-key: #6d28d9;
+  --code-bg: #f8faff;
+  --j-key: #4438e8;
   --j-str: #047857;
   --j-num: #c2410c;
   --j-bool: #be185d;
@@ -92,32 +96,34 @@
 }
 
 .dark {
+  /* MagiDoc brand palette: Deep Navy, Midnight Blue, Electric Blue, Cyan, Indigo, Violet. */
   color-scheme: dark;
-  --bg: #0b0b0f;
-  --surface: #121217;
-  --surface-2: #18181f;
-  --surface-3: #212129;
-  --border: #25252e;
-  --border-strong: #33333e;
-  --fg: #ececf1;
-  --muted: #a1a1b0;
-  --faint: #6e6e7d;
-  --overlay: rgb(0 0 0 / 0.6);
+  --bg: #050b2a;              /* Deep Navy — main background */
+  --surface: #0a1236;         /* app chrome (header, sidebars) */
+  --surface-2: #101a45;       /* Midnight Blue — cards, panels, inputs */
+  --surface-3: #18245a;
+  --border: #1b2756;
+  --border-strong: #2a3a78;
+  --fg: #f8faff;              /* White — main text */
+  --muted: #94a3b8;           /* Slate — secondary text */
+  --faint: #67759a;
+  --overlay: rgb(2 5 20 / 0.7);
 
-  --accent: #7c5cff;
-  --accent-strong: #8f74ff;
-  --accent-soft: rgb(124 92 255 / 0.15);
-  --accent-fg: #b9a8ff;
+  --accent: #086bff;          /* Electric Blue — primary actions */
+  --accent-strong: #2e84ff;
+  --accent-soft: rgb(8 107 255 / 0.18);
+  --accent-fg: #6aa8ff;       /* blue text/links, readable on navy */
   --on-accent: #ffffff;
+  --highlight: #20d9f5;       /* Cyan — highlights and accents */
 
   --success: #34d399;
-  --success-soft: rgb(52 211 153 / 0.12);
+  --success-soft: rgb(52 211 153 / 0.13);
   --warning: #fbbf24;
-  --warning-soft: rgb(251 191 36 / 0.12);
+  --warning-soft: rgb(251 191 36 / 0.13);
   --danger: #fb7185;
-  --danger-soft: rgb(251 113 133 / 0.12);
-  --info: #38bdf8;
-  --info-soft: rgb(56 189 248 / 0.12);
+  --danger-soft: rgb(251 113 133 / 0.14);
+  --info: #20d9f5;
+  --info-soft: rgb(32 217 245 / 0.12);
 
   --m-get: #34d399;
   --m-post: #fbbf24;
@@ -127,8 +133,8 @@
   --m-head: #2dd4bf;
   --m-options: #f472b6;
 
-  --code-bg: #0d0d12;
-  --j-key: #c4b5fd;
+  --code-bg: #070e30;
+  --j-key: #a5b4fc;
   --j-str: #86efac;
   --j-num: #fdba74;
   --j-bool: #f9a8d4;
@@ -150,7 +156,7 @@ body {
 }
 
 ::selection {
-  background: rgb(109 74 255 / 0.25);
+  background: rgb(8 107 255 / 0.28);
 }
 
 * {
@@ -170,13 +176,16 @@ body {
   }
 }
 
-/* Brand gradient is reserved for the logo and tiny brand accents */
+/* Brand gradients (primary: cyan → blue → violet) are reserved for the logo and small brand accents */
 .brand-gradient {
-  background-image: linear-gradient(135deg, #a855f7 0%, #6366f1 50%, #ec4899 100%);
+  background-image: linear-gradient(135deg, #00c2ff 0%, #2563ff 50%, #7c3aed 100%);
+}
+.brand-gradient-accent {
+  background-image: linear-gradient(135deg, #22d3ee 0%, #6366f1 50%, #a855f7 100%);
 }
 
 .brand-text {
-  background-image: linear-gradient(135deg, #8b5cf6 0%, #6366f1 50%, #ec4899 100%);
+  background-image: linear-gradient(135deg, #00c2ff 0%, #2563ff 55%, #7c3aed 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -254,6 +263,92 @@ body {
   vertical-align: middle;
 }
 
+
+/* ---------- Document extras (lib/remarkMagi.ts): text colours, highlights, callouts, tables ---------- */
+.md-color-red { color: #dc2626; }
+.dark .md-color-red { color: #f87171; }
+.md-bg-red { background: rgb(239 68 68 / 0.2); }
+.dark .md-bg-red { background: rgb(239 68 68 / 0.28); }
+.md-color-orange { color: #ea580c; }
+.dark .md-color-orange { color: #fb923c; }
+.md-bg-orange { background: rgb(249 115 22 / 0.2); }
+.dark .md-bg-orange { background: rgb(249 115 22 / 0.28); }
+.md-color-yellow { color: #a16207; }
+.dark .md-color-yellow { color: #facc15; }
+.md-bg-yellow { background: rgb(234 179 8 / 0.2); }
+.dark .md-bg-yellow { background: rgb(234 179 8 / 0.28); }
+.md-color-green { color: #16a34a; }
+.dark .md-color-green { color: #4ade80; }
+.md-bg-green { background: rgb(34 197 94 / 0.2); }
+.dark .md-bg-green { background: rgb(34 197 94 / 0.28); }
+.md-color-teal { color: #0d9488; }
+.dark .md-color-teal { color: #2dd4bf; }
+.md-bg-teal { background: rgb(20 184 166 / 0.2); }
+.dark .md-bg-teal { background: rgb(20 184 166 / 0.28); }
+.md-color-blue { color: #2563eb; }
+.dark .md-color-blue { color: #60a5fa; }
+.md-bg-blue { background: rgb(59 130 246 / 0.2); }
+.dark .md-bg-blue { background: rgb(59 130 246 / 0.28); }
+.md-color-purple { color: #9333ea; }
+.dark .md-color-purple { color: #c084fc; }
+.md-bg-purple { background: rgb(168 85 247 / 0.2); }
+.dark .md-bg-purple { background: rgb(168 85 247 / 0.28); }
+.md-color-pink { color: #db2777; }
+.dark .md-color-pink { color: #f472b6; }
+.md-bg-pink { background: rgb(236 72 153 / 0.2); }
+.dark .md-bg-pink { background: rgb(236 72 153 / 0.28); }
+.md-color-gray { color: #64748b; }
+.dark .md-color-gray { color: #94a3b8; }
+.md-bg-gray { background: rgb(100 116 139 / 0.2); }
+.dark .md-bg-gray { background: rgb(100 116 139 / 0.28); }
+[class*="md-bg-"] {
+  border-radius: 0.2em;
+  padding: 0.05em 0.2em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+/* Bold, italic, links and code inside a colour take that colour */
+.prose [class*="md-color-"] :is(strong, em, del, a, code) { color: inherit; }
+
+.prose blockquote.callout {
+  --c: var(--info);
+  font-style: normal;
+  font-weight: 400;
+  quotes: none;
+  color: var(--fg);
+  border-left: 4px solid var(--c);
+  border-radius: 0 0.6rem 0.6rem 0;
+  background: color-mix(in srgb, var(--c) 9%, transparent);
+  padding: 0.7em 1em;
+}
+.prose blockquote.callout p::before,
+.prose blockquote.callout p::after { content: none; }
+.prose blockquote.callout > :first-child { margin-top: 0; }
+.prose blockquote.callout > :last-child { margin-bottom: 0; }
+.prose blockquote.callout .callout-title { color: var(--c); font-weight: 600; margin-bottom: 0.3em; }
+.prose blockquote.callout .callout-title + * { margin-top: 0; }
+.callout-tip { --c: var(--success) !important; }
+.callout-important { --c: #8054f6 !important; }
+.callout-warning { --c: var(--warning) !important; }
+.callout-caution { --c: var(--danger) !important; }
+
+.prose-magi table {
+  border: 1px solid var(--border);
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: 0.6rem;
+  overflow: hidden;
+  display: block;
+  overflow-x: auto;
+  width: max-content;
+  max-width: 100%;
+}
+.prose-magi thead th { background: var(--surface-2); }
+.prose-magi :is(th, td) { padding: 0.5em 0.85em !important; border-bottom: 1px solid var(--border); }
+.prose-magi :is(th, td) + :is(th, td) { border-left: 1px solid var(--border); }
+.prose-magi tbody tr:last-child td { border-bottom: 0; }
+.prose-magi tbody tr:nth-child(even) { background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
+
 /* Keyboard focus for clickable rows made operable with lib/a11y.ts */
 [role="button"][tabindex="0"]:focus-visible {
   outline: 2px solid var(--accent);
@@ -294,4 +389,50 @@ body {
 @keyframes snow-sway {
   from { transform: translateX(-14px); }
   to { transform: translateX(14px); }
+}
+
+/* ---------- v1 → v2 upgrade animation (components/V2Intro.tsx) ---------- */
+.v2-navy {
+  clip-path: circle(0% at 50% 42%);
+  transition: clip-path 1.2s cubic-bezier(0.65, 0, 0.35, 1);
+}
+.v2-navy[data-on] { clip-path: circle(150% at 50% 42%); }
+.v2-glitch { animation: v2-glitch 0.22s steps(2) infinite, v2-fade-out 1.8s ease-in forwards; }
+@keyframes v2-glitch {
+  0% { transform: translate(0, 0); filter: hue-rotate(0deg); }
+  25% { transform: translate(-3px, 2px) skewX(-6deg); filter: hue-rotate(40deg); }
+  50% { transform: translate(3px, -2px); }
+  75% { transform: translate(-2px, 1px) skewX(4deg); filter: hue-rotate(-30deg); }
+  100% { transform: translate(0, 0); }
+}
+@keyframes v2-fade-out {
+  0%, 55% { opacity: 1; }
+  100% { opacity: 0.15; filter: blur(6px); }
+}
+.v2-pop { animation: v2-pop 0.9s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+@keyframes v2-pop {
+  0% { opacity: 0; transform: scale(0.3) rotate(14deg); filter: blur(8px); }
+  60% { opacity: 1; transform: scale(1.08) rotate(-2deg); filter: blur(0); }
+  100% { opacity: 1; transform: scale(1) rotate(0); }
+}
+.v2-ring { animation: v2-ring 1.4s ease-out both; }
+@keyframes v2-ring {
+  0% { transform: scale(0.5); opacity: 0.9; }
+  100% { transform: scale(2.4); opacity: 0; }
+}
+.v2-rise { animation: v2-rise 0.55s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes v2-rise {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: none; }
+}
+.v2-progress { animation: v2-progress 1.75s cubic-bezier(0.4, 0, 0.2, 1) both; }
+@keyframes v2-progress {
+  from { width: 4%; }
+  to { width: 100%; }
+}
+.v2-spark { animation: v2-spark 2.6s ease-out both; }
+@keyframes v2-spark {
+  0% { opacity: 0; transform: translateY(0) scale(0.6); }
+  20% { opacity: 0.9; }
+  100% { opacity: 0; transform: translateY(-180px) scale(1); }
 }

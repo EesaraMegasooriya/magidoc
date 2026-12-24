@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import { KeyRound, LayoutGrid, LogOut, Monitor, Moon, Shield, Sun, UserRound, Users } from 'lucide-react';
+import { Dices, Info, KeyRound, LayoutGrid, LogOut, Monitor, Moon, Shield, Shuffle, Sparkles, Sun, UserRound, Users } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useChangePassword, useUpdateProfile } from '../api/hooks';
@@ -9,9 +9,12 @@ import { useTheme } from '../store/theme';
 import { Logo } from './Logo';
 import { SecurityModal } from './SecurityModal';
 import { ThemeToggle } from './ThemeToggle';
-import { Avatar, Button, Field, Input, Menu, Modal } from './ui';
+import { Avatar, Button, Field, Input, Menu, Modal, Segmented } from './ui';
+import { isAvatarCode, randomAvatarCode } from '../lib/avatars';
+import { APP_VERSION } from '../lib/release';
+import { useV2Intro } from '../store/v2intro';
 
-const COLORS = ['#7c5cff', '#ec4899', '#0891b2', '#059669', '#d97706', '#dc2626', '#2563eb', '#9333ea'];
+const COLORS = ['#4438e8', '#ec4899', '#0891b2', '#059669', '#d97706', '#dc2626', '#2563eb', '#9333ea'];
 
 /**
  * Global top bar. `left` renders after the logo (e.g. a workspace switcher); `right` before the user controls.
@@ -71,6 +74,8 @@ export function AppHeader({ left, right, showNav = true }: { left?: ReactNode; r
             { label: 'Security & recovery', icon: <Shield />, onClick: () => setSecurityOpen(true) },
             { label: 'Workspaces', icon: <LayoutGrid />, onClick: () => navigate('/') },
             { label: 'Teams', icon: <Users />, onClick: () => navigate('/teams') },
+            { label: "What's new in v2", icon: <Sparkles />, onClick: () => useV2Intro.getState().show() },
+            { label: 'About MagiDoc', icon: <Info />, onClick: () => navigate('/about'), hint: `v${APP_VERSION}` },
             'divider',
             { label: 'Light theme', icon: <Sun />, onClick: () => setPreference('light'), hint: preference === 'light' ? '✓' : undefined },
             { label: 'Dark theme', icon: <Moon />, onClick: () => setPreference('dark'), hint: preference === 'dark' ? '✓' : undefined },
@@ -92,7 +97,7 @@ export function AppHeader({ left, right, showNav = true }: { left?: ReactNode; r
               className="ml-0.5 flex items-center rounded-full transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 cursor-pointer"
               aria-label="Account menu"
             >
-              <Avatar name={user.name} color={user.avatarColor} size={28} />
+              <Avatar name={user.name} color={user.avatarColor} avatar={user.avatar} size={28} />
             </button>
           )}
         />
@@ -104,19 +109,38 @@ export function AppHeader({ left, right, showNav = true }: { left?: ReactNode; r
   );
 }
 
+const GALLERY_SIZE = 17;
+const freshGallery = () => Array.from({ length: GALLERY_SIZE }, randomAvatarCode);
+
 function ProfileModal({ onClose }: { onClose: () => void }) {
   const user = useAuth((s) => s.user)!;
   const setUser = useAuth((s) => s.setUser);
   const [name, setName] = useState(user.name);
   const [color, setColor] = useState(user.avatarColor ?? COLORS[0]);
+  const [mode, setMode] = useState<'picture' | 'initials'>(isAvatarCode(user.avatar) ? 'picture' : 'initials');
+  const [picked, setPicked] = useState<string>(isAvatarCode(user.avatar) ? user.avatar : randomAvatarCode());
+  // The current picture stays first so it's easy to keep; the rest are fresh options.
+  const [options, setOptions] = useState<string[]>(() => [picked, ...freshGallery()]);
   const update = useUpdateProfile();
-  const save = () => update.mutate({ name: name.trim(), avatarColor: color }, { onSuccess: (u) => { setUser(u); onClose(); } });
+  const save = () =>
+    update.mutate(
+      { name: name.trim(), avatarColor: color, avatar: mode === 'picture' ? picked : '' },
+      { onSuccess: (u) => { setUser(u); onClose(); } },
+    );
+  const shuffle = () => setOptions([picked, ...freshGallery()]);
+  const surprise = () => {
+    const code = randomAvatarCode();
+    setPicked(code);
+    setOptions((o) => [code, ...o.slice(0, GALLERY_SIZE)]);
+  };
+
   return (
     <Modal
       open
       onClose={onClose}
       title="Profile"
       description="How you appear to teammates across MagiDoc."
+      width="max-w-xl"
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
@@ -126,7 +150,7 @@ function ProfileModal({ onClose }: { onClose: () => void }) {
     >
       <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); if (name.trim()) save(); }}>
         <div className="flex items-center gap-4 rounded-lg border border-line bg-panel-2 p-3">
-          <Avatar name={name || user.name} color={color} size={44} />
+          <Avatar name={name || user.name} color={color} avatar={mode === 'picture' ? picked : null} size={52} />
           <div className="min-w-0">
             <p className="truncate font-medium">{name || user.name}</p>
             <p className="truncate text-[13px] text-muted">{user.email}</p>
@@ -135,22 +159,63 @@ function ProfileModal({ onClose }: { onClose: () => void }) {
         <Field label="Display name">
           <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} autoFocus />
         </Field>
-        <Field label="Avatar colour">
-          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Avatar colour">
-            {COLORS.map((c) => (
-              <button
-                key={c}
-                type="button"
-                role="radio"
-                aria-checked={color === c}
-                onClick={() => setColor(c)}
-                className={clsx('size-7 rounded-full transition cursor-pointer focus-visible:outline-none', color === c ? 'ring-2 ring-fg ring-offset-2 ring-offset-panel' : 'hover:scale-110')}
-                style={{ background: c }}
-                aria-label={`Colour ${c}`}
-              />
-            ))}
+
+        <div>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[13px] font-medium">Profile picture</span>
+            <Segmented
+              variant="pill"
+              value={mode}
+              onChange={setMode}
+              options={[
+                { value: 'picture', label: 'Illustration' },
+                { value: 'initials', label: 'Initials' },
+              ]}
+            />
           </div>
-        </Field>
+          {mode === 'picture' ? (
+            <>
+              <div className="grid grid-cols-6 gap-y-3" role="radiogroup" aria-label="Profile picture">
+                {options.map((code) => (
+                  <button
+                    key={code}
+                    type="button"
+                    role="radio"
+                    aria-checked={picked === code}
+                    aria-label={picked === code ? 'Selected picture' : 'Choose this picture'}
+                    onClick={() => setPicked(code)}
+                    className={clsx(
+                      'flex size-14 items-center justify-center justify-self-center rounded-full transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60',
+                      picked === code ? 'ring-[3px] ring-accent ring-offset-2 ring-offset-panel' : 'opacity-90 hover:scale-105 hover:opacity-100',
+                    )}
+                    data-avatar-option={code}
+                  >
+                    <Avatar name={name || user.name} avatar={code} size={56} />
+                  </button>
+                ))}
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button size="sm" variant="secondary" icon={<Shuffle />} onClick={shuffle}>Shuffle</Button>
+                <Button size="sm" variant="ghost" icon={<Dices />} onClick={surprise}>Surprise me</Button>
+              </div>
+            </>
+          ) : (
+            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Avatar colour">
+              {COLORS.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  role="radio"
+                  aria-checked={color === c}
+                  onClick={() => setColor(c)}
+                  className={clsx('size-7 rounded-full transition cursor-pointer focus-visible:outline-none', color === c ? 'ring-2 ring-fg ring-offset-2 ring-offset-panel' : 'hover:scale-110')}
+                  style={{ background: c }}
+                  aria-label={`Colour ${c}`}
+                />
+              ))}
+            </div>
+          )}
+        </div>
       </form>
     </Modal>
   );

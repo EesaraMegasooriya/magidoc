@@ -20,7 +20,7 @@ public class ActivityService {
     private final UserRepository users;
 
     public record ActivityDto(UUID id, UUID userId, String userName, String userColor, String action,
-                              String targetType, String targetName, Instant createdAt) {
+                              String targetType, String targetName, Instant createdAt, String userAvatar) {
     }
 
     @Transactional
@@ -44,7 +44,7 @@ public class ActivityService {
             User u = a.getUserId() == null ? null : byId.get(a.getUserId());
             return new ActivityDto(a.getId(), a.getUserId(), u == null ? "Someone" : u.getName(),
                     u == null ? null : u.getAvatarColor(), a.getAction(), a.getTargetType(), a.getTargetName(),
-                    a.getCreatedAt());
+                    a.getCreatedAt(), u == null ? null : u.getAvatar());
         }).toList();
     }
 }

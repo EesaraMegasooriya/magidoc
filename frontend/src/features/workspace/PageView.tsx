@@ -1,6 +1,6 @@
 import axios from 'axios';
-import { AlertTriangle, Download, FileText, RefreshCw, Save, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { AlertTriangle, Download, FileText, Maximize2, Minimize2, RefreshCw, Save, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useCollection, useDeletePage, useSavePage } from '../../api/hooks';
 import { CopyButton } from '../../components/CodeView';
 import { Markdown } from '../../components/Markdown';
@@ -11,7 +11,9 @@ import { confirm } from '../../store/confirm';
 import { pageDraftChanged, pageDraftFrom, usePageStore, type PageDraft } from '../../store/pages';
 import { useWorkspaceStore, type Tab } from '../../store/workspace';
 import type { CollectionDetail, CollectionPage } from '../../types';
-import { CodeTextarea } from './BodyEditor';
+import { FormattingGuide, MarkdownToolbar, useMarkdownEditor, useTableEditor } from './MarkdownToolbar';
+import { docStats } from '../../lib/mdEdit';
+import clsx from 'clsx';
 import { useWs } from './context';
 
 /** A document tab: the page is read from its collection (so the sidebar and the tab always agree). */
@@ -36,7 +38,13 @@ function PageEditor({ page, detail, tabKey }: Readonly<{ page: CollectionPage; d
   const renameTab = useWorkspaceStore((s) => s.renameTab);
   const closeTab = useWorkspaceStore((s) => s.closeTab);
   const collectionQuery = useCollection(page.collectionId);
-  const [mode, setMode] = useState<'write' | 'preview'>(page.content ? 'preview' : 'write');
+  const [mode, setMode] = useState<'write' | 'split' | 'preview'>(page.content ? 'preview' : 'write');
+  const [focusMode, setFocusMode] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const editor = useMarkdownEditor(textareaRef);
+  const table = useTableEditor(textareaRef);
+  const editing = canEdit && mode !== 'preview';
   const [conflict, setConflict] = useState(false);
 
   // A teammate saved a newer version while this tab had local edits.
@@ -77,6 +85,15 @@ function PageEditor({ page, detail, tabKey }: Readonly<{ page: CollectionPage; d
     return () => window.removeEventListener('keydown', onKey);
   }, [onSave]);
 
+  useEffect(() => {
+    if (!focusMode) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.querySelector('[role="dialog"]')) setFocusMode(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [focusMode]);
+
   const loadLatest = async () => {
     clearDraft(id);
     setConflict(false);
@@ -88,10 +105,11 @@ function PageEditor({ page, detail, tabKey }: Readonly<{ page: CollectionPage; d
     if (latest) persist(latest.version);
   };
 
+  const stats = docStats(draft.content);
   const where = [detail.collection.name, folderPath(detail.folders, page.folderId)].filter(Boolean).join(' / ');
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className={clsx('flex min-h-0 flex-col bg-bg', focusMode ? 'fixed inset-0 z-50' : 'h-full')} data-doc-editor>
       {/* Header */}
       <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-2.5">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-info-soft text-info">
@@ -164,7 +182,7 @@ function PageEditor({ page, detail, tabKey }: Readonly<{ page: CollectionPage; d
         </div>
       )}
 
-      {/* Toolbar */}
+      {/* Mode + stats */}
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2">
         {canEdit && (
           <Segmented
@@ -173,32 +191,61 @@ function PageEditor({ page, detail, tabKey }: Readonly<{ page: CollectionPage; d
             onChange={setMode}
             options={[
               { value: 'write', label: 'Write' },
+              { value: 'split', label: 'Split' },
               { value: 'preview', label: 'Preview' },
             ]}
           />
         )}
-        {canEdit && <span className="text-[11px] text-faint">Markdown supported: headings, lists, tables, code, links</span>}
-        <span className="ml-auto text-[11px] tabular-nums text-faint">{draft.content.length.toLocaleString()} characters</span>
+        <span className="ml-auto text-[11px] tabular-nums text-faint" data-doc-stats>
+          {stats.words.toLocaleString()} word{stats.words === 1 ? '' : 's'} · {stats.minutes} min read · {stats.chars.toLocaleString()} characters
+        </span>
+        <IconButton label={focusMode ? 'Exit focus mode (Esc)' : 'Focus mode'} size="sm" onClick={() => setFocusMode((v) => !v)}>
+          {focusMode ? <Minimize2 /> : <Maximize2 />}
+        </IconButton>
       </div>
 
+      {/* Formatting */}
+      {editing && (
+        <div className="border-b border-line px-3 py-1.5">
+          <MarkdownToolbar editor={editor} textareaRef={textareaRef} onOpenTable={table.open} onOpenGuide={() => setGuideOpen(true)} />
+        </div>
+      )}
+
       {/* Body */}
-      <div className="min-h-0 flex-1 overflow-auto p-4">
-        {canEdit && mode === 'write' ? (
-          <CodeTextarea
-            value={draft.content}
-            onChange={(content) => edit({ content })}
-            placeholder={'# Title\n\nWrite documentation for your team: guides, flows, decisions, error codes…'}
-            className="h-full min-h-64 font-sans text-sm"
-            aria-label="Document text"
-          />
+      <div className={clsx('min-h-0 flex-1', editing && mode === 'split' ? 'grid grid-cols-1 gap-4 overflow-hidden p-4 lg:grid-cols-2' : 'overflow-auto p-4')}>
+        {editing ? (
+          <>
+            <textarea
+              ref={textareaRef}
+              value={draft.content}
+              onChange={(e) => edit({ content: e.target.value })}
+              onKeyDown={editor.onKeyDown}
+              onPaste={editor.onPaste}
+              spellCheck
+              placeholder={'# Title\n\nWrite documentation for your team: guides, flows, decisions, error codes…\nUse the toolbar above for headings, lists, colours, callouts and tables.'}
+              aria-label="Document text"
+              className={clsx(
+                'code-area w-full resize-none rounded-lg border border-line bg-bg p-3 font-mono text-[13px] leading-relaxed text-fg placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-accent/30',
+                'h-full min-h-64',
+                focusMode && mode === 'write' && 'mx-auto block max-w-4xl',
+              )}
+            />
+            {mode === 'split' && (
+              <div className="min-h-0 overflow-auto rounded-xl border border-line bg-panel p-6" data-doc-preview>
+                {draft.content.trim() ? <Markdown>{draft.content}</Markdown> : <p className="text-sm text-faint">The preview appears here as you write.</p>}
+              </div>
+            )}
+          </>
         ) : draft.content.trim() ? (
-          <div className="mx-auto max-w-3xl rounded-xl border border-line bg-panel p-6">
+          <div className="mx-auto max-w-3xl rounded-xl border border-line bg-panel p-6" data-doc-preview>
             <Markdown>{draft.content}</Markdown>
           </div>
         ) : (
           <EmptyState compact icon={<FileText />} title="This document is empty" description={canEdit ? 'Switch to Write to add content.' : undefined} />
         )}
       </div>
+      {table.modal}
+      <FormattingGuide open={guideOpen} onClose={() => setGuideOpen(false)} />
     </div>
   );
 }

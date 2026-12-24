@@ -181,7 +181,7 @@ function TeamDetailPanel({ teamId }: { teamId: string }) {
             const editable = canManage && m.role !== 'OWNER' && (m.role !== 'ADMIN' || myRole === 'OWNER') && m.userId !== me?.id;
             return (
               <li key={m.id} className="flex items-center gap-3 py-3">
-                <Avatar name={m.name} color={m.avatarColor} size={34} />
+                <Avatar name={m.name} color={m.avatarColor} avatar={m.avatar} size={34} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium">
                     {m.name} {m.userId === me?.id && <span className="text-faint">(you)</span>}

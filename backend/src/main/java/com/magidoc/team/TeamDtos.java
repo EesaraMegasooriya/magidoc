@@ -20,7 +20,7 @@ public final class TeamDtos {
     }
 
     public record TeamMemberDto(UUID id, UUID userId, String name, String email, String avatarColor,
-                                TeamRole role, Instant createdAt) {
+                                TeamRole role, Instant createdAt, String avatar) {
     }
 
     public record TeamWorkspaceDto(UUID workspaceId, String workspaceName, WorkspaceRole role) {

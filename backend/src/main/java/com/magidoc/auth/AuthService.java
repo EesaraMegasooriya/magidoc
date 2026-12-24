@@ -61,6 +61,7 @@ public class AuthService {
         user.setName(req.name().trim());
         user.setPasswordHash(passwordEncoder.encode(req.password()));
         user.setAvatarColor(AVATAR_COLORS.get(ThreadLocalRandom.current().nextInt(AVATAR_COLORS.size())));
+        user.setAvatar(com.magidoc.user.Avatars.random()); // every new account starts with a random illustrated picture
         user = users.save(user);
 
         Workspace personal = workspaceService.createFor(user.getId(), "My Workspace",

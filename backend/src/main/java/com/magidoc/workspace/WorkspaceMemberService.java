@@ -60,7 +60,7 @@ public class WorkspaceMemberService {
                 .map(m -> {
                     User u = byId.get(m.getUserId());
                     return new MemberDto(m.getId(), u.getId(), u.getName(), u.getEmail(), u.getAvatarColor(),
-                            m.getRole(), m.getCreatedAt());
+                            m.getRole(), m.getCreatedAt(), u.getAvatar());
                 }).toList();
 
         List<WorkspaceTeam> wts = workspaceTeams.findByWorkspaceIdOrderByCreatedAtAsc(workspaceId);

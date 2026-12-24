@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="logo.svg" width="96" alt="MagiDoc logo" />
+  <img src="frontend/public/brand/MagiDocLogo.webp" width="240" alt="MagiDoc logo" />
 </p>
 
 <h1 align="center">MagiDoc</h1>

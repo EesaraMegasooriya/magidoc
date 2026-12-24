@@ -132,7 +132,7 @@ export function SnippetsPanel() {
                     </span>
                     {s.preview && <span className="mt-0.5 line-clamp-2 block text-xs text-muted">{s.kind === 'NOTE' ? plainPreview(s.preview) : s.preview}</span>}
                     <span className="mt-1 flex items-center gap-1.5 text-[11px] text-faint">
-                      {s.createdBy && <Avatar name={s.createdBy.name} color={s.createdBy.avatarColor} size={14} />}
+                      {s.createdBy && <Avatar name={s.createdBy.name} color={s.createdBy.avatarColor} avatar={s.createdBy.avatar} size={14} />}
                       <span className="truncate">{s.createdBy?.id === me?.id ? 'You' : (s.createdBy?.name ?? 'Unknown')}</span>
                       <span aria-hidden="true">·</span>
                       <span className="shrink-0">{timeAgo(s.updatedAt)}</span>

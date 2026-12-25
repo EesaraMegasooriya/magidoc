@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useCollection, useDeletePage, useSavePage } from '../../api/hooks';
 import { CopyButton } from '../../components/CodeView';
 import { Markdown } from '../../components/Markdown';
+import { Comments } from './Comments';
 import { Button, EmptyState, FullPageSpinner, IconButton, Menu, Segmented } from '../../components/ui';
 import { folderPath } from '../../lib/tree';
 import { downloadText, slug, timeAgo } from '../../lib/utils';
@@ -272,12 +273,22 @@ function PageEditor({ page, detail, tabKey }: Readonly<{ page: CollectionPage; d
               </div>
             )}
           </>
-        ) : draft.content.trim() ? (
-          <div className="mx-auto max-w-3xl rounded-xl border border-line bg-panel p-6 max-md:rounded-none max-md:border-0 max-md:bg-transparent max-md:px-1 max-md:py-0" data-doc-preview>
-            <Markdown>{draft.content}</Markdown>
-          </div>
         ) : (
-          <EmptyState compact icon={<FileText />} title="This document is empty" description={canEdit ? 'Switch to Write to add content.' : undefined} />
+          <>
+            {draft.content.trim() ? (
+              <div className="mx-auto max-w-3xl rounded-xl border border-line bg-panel p-6 max-md:rounded-none max-md:border-0 max-md:bg-transparent max-md:px-1 max-md:py-0" data-doc-preview>
+                <Markdown>{draft.content}</Markdown>
+              </div>
+            ) : (
+              <EmptyState compact icon={<FileText />} title="This document is empty" description={canEdit ? 'Switch to Write to add content.' : undefined} />
+            )}
+            {!focusMode && (
+              <section className="mx-auto mt-6 max-w-3xl border-t border-line pt-5 max-md:px-1" aria-label="Comments">
+                <h3 className="mb-3 text-sm font-semibold">Comments</h3>
+                <Comments target="pages" id={page.id} />
+              </section>
+            )}
+          </>
         )}
       </div>
       {table.modal}

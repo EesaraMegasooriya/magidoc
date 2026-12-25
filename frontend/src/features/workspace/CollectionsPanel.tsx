@@ -1,29 +1,5 @@
 import clsx from 'clsx';
-import {
-  BookOpen,
-  Box,
-  ChevronRight,
-  Copy,
-  Download,
-  FileChartColumn,
-  FileText,
-  FilePlus2,
-  Folder as FolderIcon,
-  FolderOpen,
-  FolderPlus,
-  FolderTree,
-  GitMerge,
-  Group,
-  ListFilter,
-  MoreHorizontal,
-  Pencil,
-  Plus,
-  Search,
-  Share2,
-  Trash2,
-  Upload,
-  X,
-} from 'lucide-react';
+import { BookOpen, Box, ChevronRight, Copy, Download, FileChartColumn, FilePlus2, FileText, Folder as FolderIcon, FolderOpen, FolderPlus, FolderTree, GitMerge, Group, ListFilter, MoreHorizontal, Pencil, Play, Plus, Search, Share2, Trash2, Upload, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
   exportCollection,
@@ -49,10 +25,9 @@ import {
 import { MethodText } from '../../components/MethodBadge';
 import { Button, EmptyState, IconButton, Menu, Spinner, type MenuItem } from '../../components/ui';
 import { errorMessage } from '../../lib/api';
-import { toPostman } from '../../lib/interchange';
 import { buildTree, descendantFolderIds, pagesInFolder, type TreeNode } from '../../lib/tree';
-import { downloadJson, downloadText, slug } from '../../lib/utils';
-import { downloadPart } from '../../lib/exportSubset';
+import { downloadText, slug } from '../../lib/utils';
+import { downloadCollection, downloadPart, type ExportFormat } from '../../lib/exportSubset';
 import { confirm, prompt } from '../../store/confirm';
 import { useWorkspaceStore, useWsState } from '../../store/workspace';
 import type { CollectionDetail, CollectionPage, CollectionSummary } from '../../types';
@@ -190,9 +165,10 @@ const noTextSelect = (e: React.MouseEvent) => {
   if (e.shiftKey) e.preventDefault();
 };
 
-const exportMenu = (run: (format: 'magidoc' | 'postman') => void, what: string): MenuItem[] => [
+const exportMenu = (run: (format: ExportFormat) => void, what: string): MenuItem[] => [
   { label: `Export ${what} (MagiDoc JSON)`, icon: <Download />, onClick: () => run('magidoc') },
   { label: `Export ${what} (Postman v2.1)`, icon: <Download />, onClick: () => run('postman') },
+  { label: `Export ${what} (OpenAPI 3)`, icon: <Download />, onClick: () => run('openapi') },
 ];
 
 function CollectionNode({ summary, filter, status }: { summary: CollectionSummary; filter: string; status: StatusFilter }) {
@@ -238,11 +214,9 @@ function CollectionNode({ summary, filter, status }: { summary: CollectionSummar
       { onSuccess: (pg) => openTab(wsId, { kind: 'page', id: pg.id, collectionId: pg.collectionId, title: pg.name }) },
     );
   };
-  const doExport = async (format: 'magidoc' | 'postman') => {
+  const doExport = async (format: ExportFormat) => {
     try {
-      const data = await exportCollection(summary.id);
-      if (format === 'postman') downloadJson(`${slug(summary.name)}.postman_collection.json`, toPostman(data));
-      else downloadJson(`${slug(summary.name)}.magidoc.json`, data);
+      downloadCollection(await exportCollection(summary.id), slug(summary.name), format);
     } catch (e) {
       toast.error(errorMessage(e));
     }
@@ -251,6 +225,7 @@ function CollectionNode({ summary, filter, status }: { summary: CollectionSummar
   const items: (MenuItem | 'divider')[] = [
     { label: 'Overview', icon: <Box />, onClick: () => openTab(wsId, { kind: 'collection', id: summary.id, title: summary.name }) },
     { label: 'View docs', icon: <BookOpen />, onClick: () => openTab(wsId, { kind: 'docs', id: summary.id, title: `Docs · ${summary.name}` }) },
+    { label: 'Run collection', icon: <Play />, onClick: () => openTab(wsId, { kind: 'runner', id: summary.id, collectionId: summary.id, title: `Run · ${summary.name}` }) },
     { label: 'Integration report', icon: <FileChartColumn />, onClick: () => window.open(reportUrl(wsId, summary.id), '_blank', 'noopener') },
     ...(canEdit
       ? ([
@@ -276,6 +251,7 @@ function CollectionNode({ summary, filter, status }: { summary: CollectionSummar
     'divider',
     { label: 'Export collection (MagiDoc JSON)', icon: <Download />, onClick: () => doExport('magidoc') },
     { label: 'Export collection (Postman v2.1)', icon: <Download />, onClick: () => doExport('postman') },
+    { label: 'Export collection (OpenAPI 3)', icon: <Download />, onClick: () => doExport('openapi') },
     ...(canEdit
       ? ([
           'divider',
@@ -425,6 +401,7 @@ function FolderNode({ node, ...props }: { node: Extract<TreeNode, { type: 'folde
   const selected = selection.isSelected(selKey);
   const update = useUpdateFolder(wsId);
   const move = useMoveFolder(wsId);
+  const openTab = useWorkspaceStore((s) => s.openTab);
   const f = node.folder;
   const { drop, dragOver, isOver, onDragLeave } = useDropTarget(f.collectionId, f.id, props.detail);
 
@@ -432,8 +409,11 @@ function FolderNode({ node, ...props }: { node: Extract<TreeNode, { type: 'folde
   const moveTargets = props.detail.folders.filter((x) => !invalidTargets.has(x.id) && x.id !== f.parentId);
 
   const exports = exportMenu((format) => downloadPart(props.detail, { folderIds: [f.id] }, f.name, format), 'folder');
+  const runFolder: MenuItem = { label: 'Run folder', icon: <Play />, onClick: () => openTab(wsId, { kind: 'runner', id: f.id, collectionId: f.collectionId, title: `Run · ${f.name}` }) };
   const items: (MenuItem | 'divider')[] = canEdit
     ? [
+        runFolder,
+        'divider',
         { label: 'Add request', icon: <FilePlus2 />, onClick: () => { setOpen(true); props.onAddRequest(f.id); } },
         { label: 'Add folder', icon: <FolderPlus />, onClick: () => { setOpen(true); props.onAddFolder(f.id); } },
         { label: 'Add document', icon: <FileText />, onClick: () => { setOpen(true); props.onAddPage(f.id); } },
@@ -460,7 +440,7 @@ function FolderNode({ node, ...props }: { node: Extract<TreeNode, { type: 'folde
         'divider',
         ...exports,
       ]
-    : exports;
+    : [runFolder, 'divider', ...exports];
 
   return (
     <div>

@@ -48,6 +48,9 @@ public class ApiRequest extends BaseEntity {
     /** JSON array of saved example responses. */
     private String examples;
 
+    /** JSON {assertions, captures}: response tests and values saved from responses. Null = none. */
+    private String tests;
+
     @Column(name = "sort_order", nullable = false)
     private int sortOrder;
 

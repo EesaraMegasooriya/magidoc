@@ -2,13 +2,15 @@ import { useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { Code2, Laptop, Loader2, Save, Send } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { keys, useSaveRequest } from '../../api/hooks';
+import { keys, useComments, useSaveRequest } from '../../api/hooks';
 import { isLocalTarget, runRequest, useRunner } from '../../lib/runner';
 import { KeyValueEditor } from '../../components/KeyValueEditor';
 import { Markdown } from '../../components/Markdown';
 import { Button, Segmented } from '../../components/ui';
 import { errorMessage } from '../../lib/api';
-import { buildRequest, effectiveAuth, paramsFromUrl, sameDraft, urlFromParams } from '../../lib/request';
+import { buildRequest, effectiveAuth, normalizeDraft, paramsFromUrl, sameDraft, urlFromParams } from '../../lib/request';
+import { extractCaptures, hasTests, runAssertions, type TestRun } from '../../lib/tests';
+import { ensureToken } from '../../lib/oauth';
 import { folderPath } from '../../lib/tree';
 import { METHOD_COLORS, uid } from '../../lib/utils';
 import { collectVariables } from '../../lib/variables';
@@ -17,15 +19,18 @@ import { VariableInput } from '../../components/VariableInput';
 import { prompt } from '../../store/confirm';
 import { useWorkspaceStore } from '../../store/workspace';
 import { useIsMobile } from '../../lib/useIsMobile';
-import { HTTP_METHODS, type ApiRequest, type CollectionDetail, type HttpMethod, type RequestDraft } from '../../types';
+import { HTTP_METHODS, type ApiRequest, type CollectionDetail, type ExecuteResponse, type HttpMethod, type RequestDraft } from '../../types';
 import { AuthEditor } from './AuthEditor';
 import { BodyEditor, CodeTextarea } from './BodyEditor';
 import { ResponsePanel } from './ResponsePanel';
+import { Comments } from './Comments';
+import { TestsEditor } from './TestsEditor';
+import { useApplyCaptures } from './useApplyCaptures';
 import { SnippetModal } from './SnippetModal';
 import { StatusPicker } from './IntegrationStatus';
 import { useScope, useWs } from './context';
 
-type Section = 'params' | 'headers' | 'body' | 'auth' | 'docs';
+type Section = 'params' | 'headers' | 'body' | 'auth' | 'tests' | 'docs' | 'comments';
 
 export function RequestEditor({
   draftId,
@@ -49,12 +54,13 @@ export function RequestEditor({
   const respState = useWorkspaceStore((s) => s.responses[draftId]);
   const setResponse = useWorkspaceStore((s) => s.setResponse);
   const saveRequest = useSaveRequest(wsId);
-  const draft = stored ?? base;
-  const dirty = !!stored && !sameDraft(stored, base);
+  const draft = normalizeDraft(stored ?? base);
+  const dirty = !!stored && !sameDraft(normalizeDraft(stored), normalizeDraft(base));
   const readOnly = !canEdit && !!request;
   const scope = useScope(detail);
 
   const [section, setSection] = useState<Section>('params');
+  const { data: comments } = useComments('requests', request?.id);
   // Phones show the request or the response (no room for both); sending switches to the response
   const mobile = useIsMobile();
   const [pane, setPane] = useState<'request' | 'response'>('request');
@@ -89,36 +95,65 @@ export function RequestEditor({
     const texts = [
       draft.url,
       ...draft.headers.filter((h) => h.enabled).flatMap((h) => [h.key, h.value]),
-      ...(sendsBody && !fieldBody ? [draft.body.raw] : []),
+      ...(sendsBody && !fieldBody ? [draft.body.raw, ...(draft.body.mode === 'graphql' ? [draft.body.variables ?? ''] : [])] : []),
       ...(sendsBody && fieldBody ? draft.body.fields.filter((f) => f.enabled).flatMap((f) => [f.key, f.value]) : []),
       ...(auth.type === 'bearer' ? [auth.token ?? ''] : []),
       ...(auth.type === 'basic' ? [auth.username ?? '', auth.password ?? ''] : []),
       ...(auth.type === 'apikey' ? [auth.key ?? '', auth.value ?? ''] : []),
+      ...(auth.type === 'oauth2' ? [auth.tokenUrl ?? '', auth.clientId ?? '', auth.clientSecret ?? '', auth.scope ?? '', auth.audience ?? ''] : []),
     ];
     return collectVariables(texts, scope);
   }, [draft, scope, detail]);
 
+  const applyCaptures = useApplyCaptures();
+  /** Each send gets a number, so results of an older send never overwrite a newer one. */
+  const sendSeq = useRef(0);
+
   const send = useCallback(async () => {
     if (!draft.url.trim()) return;
-    setResponse(draftId, { loading: true, response: respState?.response });
+    const seq = ++sendSeq.current;
+    const tests = draft.tests;
+    const previous = respState?.response && !respState.response.error ? respState.response : respState?.previous;
+    setResponse(draftId, { loading: true, response: respState?.response, previous });
+    let res: ExecuteResponse;
     try {
-      const res = await runRequest(wsId, {
-        method: built.method,
-        url: built.url,
-        headers: built.headers,
-        body: built.body,
+      // OAuth 2.0: use the cached token, or get one first
+      const auth = effectiveAuth(draft, detail?.collection.auth);
+      let toSend = built;
+      if (auth.type === 'oauth2') {
+        try {
+          toSend = buildRequest(draft, detail?.collection.auth, scope, await ensureToken(wsId, auth, scope));
+        } catch (e) {
+          throw new Error(`Couldn't get an OAuth 2.0 token: ${errorMessage(e)}`);
+        }
+      }
+      res = await runRequest(wsId, {
+        method: toSend.method,
+        url: toSend.url,
+        headers: toSend.headers,
+        body: toSend.body,
         requestId: request?.id ?? null,
         requestName: draft.name,
       });
-      setResponse(draftId, { loading: false, response: res });
     } catch (e) {
-      setResponse(draftId, {
-        loading: false,
-        response: { status: 0, statusText: 'Error', headers: [], body: '', bodyEncoding: 'text', contentType: null, durationMs: 0, size: 0, truncated: false, error: errorMessage(e) },
-      });
+      res = { status: 0, statusText: 'Error', headers: [], body: '', bodyEncoding: 'text', contentType: null, durationMs: 0, size: 0, truncated: false, error: errorMessage(e) };
     }
+    if (seq !== sendSeq.current) return;
+    // Checks run on the response as received; values are then saved into variables.
+    const extracted = hasTests(tests) ? extractCaptures(tests, res) : [];
+    const run: TestRun | undefined = hasTests(tests)
+      ? {
+          assertions: runAssertions(tests, res, scope),
+          captures: extracted.map((x) => ({ id: x.capture.id, variable: x.capture.variable.trim(), ok: x.ok, value: x.value, message: x.ok ? 'Saving…' : x.message, pending: x.ok })),
+        }
+      : undefined;
+    setResponse(draftId, { loading: false, response: res, tests: run, previous });
     qc.invalidateQueries({ queryKey: keys.history(wsId) });
-  }, [built, draft, draftId, qc, request?.id, respState?.response, setResponse, wsId]);
+    if (run && extracted.some((x) => x.ok)) {
+      const captures = await applyCaptures(extracted, request?.collectionId);
+      if (seq === sendSeq.current) setResponse(draftId, { loading: false, response: res, tests: { ...run, captures }, previous });
+    }
+  }, [applyCaptures, built, detail, draft, draftId, qc, request?.collectionId, request?.id, respState?.previous, respState?.response, scope, setResponse, wsId]);
 
   const save = useCallback(() => {
     if (readOnly) return;
@@ -285,7 +320,9 @@ export function RequestEditor({
                 { value: 'headers', label: 'Headers', count: enabledCount(draft.headers) },
                 { value: 'body', label: 'Body', count: draft.body.mode !== 'none' ? 1 : 0 },
                 { value: 'auth', label: 'Auth' },
+                { value: 'tests', label: 'Tests', count: draft.tests.assertions.filter((a) => a.enabled).length + draft.tests.captures.filter((c) => c.enabled).length },
                 { value: 'docs', label: 'Docs' },
+                ...(request ? [{ value: 'comments' as const, label: 'Comments', count: comments?.length ?? 0 }] : []),
               ]}
             />
           </div>
@@ -312,6 +349,8 @@ export function RequestEditor({
               />
             )}
             {section === 'auth' && <AuthEditor value={draft.auth} readOnly={readOnly} scope={scope} inherited={detail?.collection.auth} onChange={(auth) => update({ auth })} />}
+            {section === 'tests' && <TestsEditor tests={draft.tests} readOnly={readOnly} scope={scope} lastRun={respState?.tests} onChange={(tests) => update({ tests })} />}
+            {section === 'comments' && request && <Comments target="requests" id={request.id} />}
             {section === 'docs' && (
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
@@ -369,6 +408,8 @@ export function RequestEditor({
           <ResponsePanel
             loading={!!respState?.loading}
             response={respState?.response}
+            tests={respState?.tests}
+            previous={respState?.loading ? undefined : respState?.previous}
             onSaveExample={request && canEdit && respState?.response && !respState.response.error ? saveExample : undefined}
           />
         </div>

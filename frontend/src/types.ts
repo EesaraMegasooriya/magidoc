@@ -46,24 +46,39 @@ export interface Variable {
   secret?: boolean;
 }
 
-export type BodyMode = 'none' | 'json' | 'text' | 'xml' | 'html' | 'urlencoded' | 'form-data';
+export type BodyMode = 'none' | 'json' | 'text' | 'xml' | 'html' | 'urlencoded' | 'form-data' | 'graphql';
 
 export interface RequestBody {
   mode: BodyMode;
+  /** The text body; for GraphQL, the query. */
   raw: string;
   fields: KeyValue[];
+  /** GraphQL variables as JSON text. */
+  variables?: string;
 }
 
-export type AuthType = 'inherit' | 'none' | 'bearer' | 'basic' | 'apikey';
+export type AuthType = 'inherit' | 'none' | 'bearer' | 'basic' | 'apikey' | 'oauth2';
+
+export type OAuthGrant = 'client_credentials' | 'password';
 
 export interface AuthConfig {
   type: AuthType;
   token?: string;
+  /** basic auth, and the OAuth 2.0 password grant */
   username?: string;
   password?: string;
   key?: string;
   value?: string;
   in?: 'header' | 'query';
+  // OAuth 2.0 (tokens themselves are kept in this browser only, never saved with the request)
+  grantType?: OAuthGrant;
+  tokenUrl?: string;
+  clientId?: string;
+  clientSecret?: string;
+  scope?: string;
+  audience?: string;
+  /** How the client id/secret are sent to the token URL. */
+  clientAuth?: 'header' | 'body';
 }
 
 export interface ResponseExample {
@@ -88,17 +103,54 @@ export interface ApiRequest {
   body: RequestBody;
   auth: AuthConfig;
   examples: ResponseExample[];
+  /** Response checks and values saved from responses. Never part of public docs. */
+  tests: RequestTests;
   sortOrder: number;
   updatedAt: string;
   /** Team workflow marker; null/absent = not marked. Never included in public docs. */
   integrationStatus?: IntegrationStatus | null;
 }
 
+// ---------- Response tests & saved values ----------
+
+/** Where a check or a saved value reads from. */
+export type TestSource = 'status' | 'time' | 'size' | 'header' | 'body' | 'text';
+export type TestOp = 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'contains' | 'notContains' | 'exists' | 'notExists' | 'matches' | 'type';
+
+/** A check on the response, e.g. status eq 200, or body path "user.id" exists. */
+export interface Assertion {
+  id: string;
+  enabled: boolean;
+  source: TestSource;
+  /** JSON path for body ("data.items[0].id"), header name for header; unused otherwise. */
+  path: string;
+  op: TestOp;
+  /** Expected value; may use {{variables}}. Unused for exists / notExists. */
+  value: string;
+}
+
+export type CaptureScope = 'environment' | 'collection' | 'global';
+
+/** Saves a value from the response into a variable, e.g. body "token" → {{token}} in the environment. */
+export interface Capture {
+  id: string;
+  enabled: boolean;
+  source: Exclude<TestSource, 'time' | 'size' | 'text'>;
+  path: string;
+  variable: string;
+  scope: CaptureScope;
+}
+
+export interface RequestTests {
+  assertions: Assertion[];
+  captures: Capture[];
+}
+
 export type IntegrationStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'INTEGRATED';
 
 export type RequestDraft = Pick<
   ApiRequest,
-  'name' | 'method' | 'url' | 'description' | 'headers' | 'queryParams' | 'body' | 'auth'
+  'name' | 'method' | 'url' | 'description' | 'headers' | 'queryParams' | 'body' | 'auth' | 'tests'
 >;
 
 export interface Folder {

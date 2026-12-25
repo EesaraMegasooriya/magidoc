@@ -60,6 +60,7 @@ public class RequestService {
         r.setQueryParams(writeArray(req.queryParams(), "queryParams"));
         r.setBody(writeObject(req.body(), "body"));
         r.setAuth(writeObject(req.auth(), "auth"));
+        r.setTests(writeObject(req.tests(), "tests"));
         r.setExamples("[]");
         r.setSortOrder((int) requests.countByCollectionId(c.getId()));
         r = requests.saveAndFlush(r);
@@ -81,6 +82,7 @@ public class RequestService {
         if (req.body() != null) r.setBody(writeObject(req.body(), "body"));
         if (req.auth() != null) r.setAuth(writeObject(req.auth(), "auth"));
         if (req.examples() != null) r.setExamples(writeArray(req.examples(), "examples"));
+        if (req.tests() != null) r.setTests(writeObject(req.tests(), "tests"));
         r = requests.saveAndFlush(r);
         activity.log(c.getWorkspaceId(), SecurityUtils.currentUserId(), "updated", "request", r.getName());
         return mapper.toDto(r);
@@ -126,6 +128,7 @@ public class RequestService {
         r.setBody(src.getBody());
         r.setAuth(src.getAuth());
         r.setExamples(src.getExamples());
+        r.setTests(src.getTests());
         r.setIntegrationStatus(src.getIntegrationStatus());
         r.setSortOrder(src.getSortOrder() + 1);
         r = requests.saveAndFlush(r);

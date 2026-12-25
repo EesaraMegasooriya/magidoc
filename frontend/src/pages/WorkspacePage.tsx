@@ -21,6 +21,7 @@ import { SettingsView } from '../features/workspace/SettingsView';
 import { SnippetsPanel } from '../features/workspace/SnippetsPanel';
 import { SnippetView } from '../features/workspace/SnippetView';
 import { PageView } from '../features/workspace/PageView';
+import { RunnerTab } from '../features/workspace/RunnerView';
 import { TabBar, useNewScratch } from '../features/workspace/TabBar';
 import { WebSocketsPanel } from '../features/workspace/WebSocketsPanel';
 import { WebSocketView } from '../features/workspace/WebSocketView';
@@ -447,6 +448,8 @@ function TabContent({ tab }: { tab: Tab }) {
       return <PageView key={tab.key} tab={tab} />;
     case 'settings':
       return <SettingsView />;
+    case 'runner':
+      return <RunnerTab key={tab.key} tab={tab} />;
   }
 }
 

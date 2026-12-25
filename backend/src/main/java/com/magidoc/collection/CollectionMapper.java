@@ -29,7 +29,7 @@ public class CollectionMapper {
                 nz(r.getDescription()), json.readArray(r.getHeaders()), json.readArray(r.getQueryParams()),
                 json.read(r.getBody(), defaultBody()), json.read(r.getAuth(), defaultRequestAuth()),
                 json.readArray(r.getExamples()), r.getSortOrder(), r.getUpdatedAt(),
-                r.getIntegrationStatus());
+                r.getIntegrationStatus(), json.read(r.getTests(), defaultTests()));
     }
 
     public com.fasterxml.jackson.databind.node.ObjectNode defaultBody() {
@@ -37,6 +37,13 @@ public class CollectionMapper {
         n.put("mode", "none");
         n.put("raw", "");
         n.set("fields", json.array());
+        return n;
+    }
+
+    public com.fasterxml.jackson.databind.node.ObjectNode defaultTests() {
+        var n = json.object();
+        n.set("assertions", json.array());
+        n.set("captures", json.array());
         return n;
     }
 

@@ -31,6 +31,9 @@ class MagiDocIntegrationTest {
     @Autowired
     ObjectMapper mapper;
 
+    @Autowired
+    org.springframework.jdbc.core.JdbcTemplate jdbc;
+
     @Test
     void endToEndCollaborationFlow() throws Exception {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
@@ -786,6 +789,69 @@ class MagiDocIntegrationTest {
     }
 
     @Test
+    void requestTestsAreSavedCopiedExportedAndRestored() throws Exception {
+        String token = register("Tess", "tess-" + UUID.randomUUID().toString().substring(0, 8) + "@example.com");
+        String wsId = call(post("/api/workspaces"), token, "{\"name\":\"Tests WS\"}", 201).get("id").asText();
+        String colId = call(post("/api/workspaces/" + wsId + "/collections"), token, "{\"name\":\"Auth API\"}", 201)
+                .get("id").asText();
+        String tests = "{\"assertions\":[{\"id\":\"a1\",\"enabled\":true,\"source\":\"status\",\"path\":\"\",\"op\":\"eq\",\"value\":\"200\"}],"
+                + "\"captures\":[{\"id\":\"c1\",\"enabled\":true,\"source\":\"body\",\"path\":\"token\",\"variable\":\"token\",\"scope\":\"environment\"}]}";
+
+        // A request without tests reports empty lists, not null
+        JsonNode plain = call(post("/api/collections/" + colId + "/requests"), token, "{\"name\":\"Plain\",\"method\":\"GET\"}", 201);
+        assertThat(plain.get("tests").get("assertions")).isEmpty();
+        assertThat(plain.get("tests").get("captures")).isEmpty();
+
+        // Create with tests, update other fields (tests stay), then update tests
+        JsonNode created = call(post("/api/collections/" + colId + "/requests"), token,
+                "{\"name\":\"Login\",\"method\":\"POST\",\"url\":\"/login\",\"tests\":" + tests + "}", 201);
+        String id = created.get("id").asText();
+        assertThat(created.get("tests").get("captures").get(0).get("variable").asText()).isEqualTo("token");
+        JsonNode renamed = call(put("/api/requests/" + id), token, "{\"name\":\"Sign in\"}", 200);
+        assertThat(renamed.get("tests").get("assertions")).hasSize(1);
+        call(put("/api/requests/" + id), token, "{\"tests\":[]}", 400);
+
+        // Duplicate copies them
+        JsonNode copy = call(post("/api/requests/" + id + "/duplicate"), token, null, 201);
+        assertThat(copy.get("tests").get("assertions").get(0).get("op").asText()).isEqualTo("eq");
+
+        // Export -> import keeps them; requests without tests export none
+        JsonNode exported = call(get("/api/collections/" + colId + "/export"), token, null, 200);
+        String importedId = call(post("/api/workspaces/" + wsId + "/collections/import"), token, exported.toString(), 201)
+                .get("id").asText();
+        JsonNode imported = call(get("/api/collections/" + importedId), token, null, 200).get("requests");
+        assertThat(imported.get(idx(imported, "Sign in")).get("tests").get("captures")).hasSize(1);
+        assertThat(imported.get(idx(imported, "Plain")).get("tests").get("assertions")).isEmpty();
+        for (JsonNode item : exported.get("items")) {
+            if (item.get("name").asText().equals("Plain")) assertThat(item.has("tests")).isFalse();
+        }
+
+        // Public docs never include tests
+        JsonNode share = call(post("/api/collections/" + colId + "/shares"), token, "{}", 201);
+        JsonNode docs = call(get("/api/public/docs/" + share.get("token").asText()), null, null, 200);
+        assertThat(docs.get("detail").get("requests")).isNotEmpty();
+        for (JsonNode r : docs.get("detail").get("requests")) assertThat(r.path("tests").isMissingNode() || r.path("tests").isNull()).isTrue();
+
+        // Restore point: tests come back as they were
+        String snap = call(post("/api/collections/" + colId + "/snapshots"), token, "{\"label\":\"before\"}", 201).get("id").asText();
+        call(put("/api/requests/" + id), token, "{\"tests\":{\"assertions\":[],\"captures\":[]}}", 200);
+        call(post("/api/collections/" + colId + "/snapshots/" + snap + "/restore"), token, null, 200);
+        assertThat(call(get("/api/requests/" + id), token, null, 200).get("tests").get("assertions")).hasSize(1);
+
+        // A restore point saved before tests existed (no "tests" in it) leaves current tests alone
+        jdbc.update("UPDATE collection_snapshots SET data = REPLACE(data, '\"tests\":', '\"oldField\":') WHERE id = ?", UUID.fromString(snap));
+        call(put("/api/requests/" + id), token, "{\"tests\":" + tests.replace("\"200\"", "\"201\"") + "}", 200);
+        call(post("/api/collections/" + colId + "/snapshots/" + snap + "/restore"), token, null, 200);
+        assertThat(call(get("/api/requests/" + id), token, null, 200).get("tests").get("assertions").get(0).get("value").asText())
+                .isEqualTo("201");
+    }
+
+    private static int idx(JsonNode requests, String name) {
+        for (int i = 0; i < requests.size(); i++) if (requests.get(i).get("name").asText().equals(name)) return i;
+        throw new AssertionError("no request " + name);
+    }
+
+    @Test
     void registrationValidatesInput() throws Exception {
         call(post("/api/auth/register"), null, "{\"name\":\"\",\"email\":\"bad\",\"password\":\"123\"}", 400);
     }
@@ -794,6 +860,94 @@ class MagiDocIntegrationTest {
         JsonNode res = call(post("/api/auth/register"), null,
                 "{\"name\":\"" + name + "\",\"email\":\"" + email + "\",\"password\":\"password123\"}", 201);
         return res.get("token").asText();
+    }
+
+    @Test
+    void commentsOnRequestsAndDocumentsFollowWorkspaceAccess() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String owner = register("Cleo", "cleo-" + suffix + "@example.com");
+        String viewerEmail = "vic-" + suffix + "@example.com";
+        String viewer = register("Vic", viewerEmail);
+        String stranger = register("Sam", "sam-" + suffix + "@example.com");
+        String wsId = call(post("/api/workspaces"), owner, "{\"name\":\"Comments WS\"}", 201).get("id").asText();
+        call(post("/api/workspaces/" + wsId + "/members"), owner, "{\"email\":\"" + viewerEmail + "\",\"role\":\"VIEWER\"}", 200);
+        String colId = call(post("/api/workspaces/" + wsId + "/collections"), owner, "{\"name\":\"API\"}", 201).get("id").asText();
+        String reqId = call(post("/api/collections/" + colId + "/requests"), owner, "{\"name\":\"List\",\"method\":\"GET\"}", 201)
+                .get("id").asText();
+        String pageId = call(post("/api/collections/" + colId + "/pages"), owner, "{\"name\":\"Guide\"}", 201).get("id").asText();
+
+        // Viewers can comment; text is trimmed; authors are named
+        JsonNode mine = call(post("/api/requests/" + reqId + "/comments"), viewer, "{\"body\":\"  Is this paged?  \"}", 201);
+        assertThat(mine.get("body").asText()).isEqualTo("Is this paged?");
+        assertThat(mine.get("authorName").asText()).isEqualTo("Vic");
+        call(post("/api/requests/" + reqId + "/comments"), owner, "{\"body\":\"Yes, 50 per page\"}", 201);
+        call(post("/api/pages/" + pageId + "/comments"), owner, "{\"body\":\"Needs a diagram\"}", 201);
+        call(post("/api/requests/" + reqId + "/comments"), viewer, "{\"body\":\"   \"}", 400);
+        call(post("/api/requests/" + reqId + "/comments"), viewer, "{\"body\":\"" + "x".repeat(4001) + "\"}", 400);
+
+        JsonNode thread = call(get("/api/requests/" + reqId + "/comments"), viewer, null, 200);
+        assertThat(thread).hasSize(2);
+        assertThat(thread.get(1).get("authorName").asText()).isEqualTo("Cleo");
+        assertThat(call(get("/api/pages/" + pageId + "/comments"), viewer, null, 200)).hasSize(1);
+
+        // Outsiders see nothing
+        call(get("/api/requests/" + reqId + "/comments"), stranger, null, 404);
+        call(post("/api/pages/" + pageId + "/comments"), stranger, "{\"body\":\"hi\"}", 404);
+
+        // Only the author (or an admin) can delete
+        call(delete("/api/comments/" + thread.get(1).get("id").asText()), viewer, null, 403);
+        call(delete("/api/comments/" + mine.get("id").asText()), viewer, null, 204);
+        call(delete("/api/comments/" + thread.get(1).get("id").asText()), owner, null, 204);
+        assertThat(call(get("/api/requests/" + reqId + "/comments"), owner, null, 200)).isEmpty();
+
+        // Comments are not part of public docs; deleting the document removes its comments
+        String share = call(post("/api/collections/" + colId + "/shares"), owner, "{}", 201).get("token").asText();
+        assertThat(call(get("/api/public/docs/" + share), null, null, 200).toString()).doesNotContain("Needs a diagram");
+        call(delete("/api/pages/" + pageId), owner, null, 204);
+        call(get("/api/pages/" + pageId + "/comments"), owner, null, 404);
+    }
+
+    @Test
+    void mockServerAnswersWithSavedExamplesWhileTheShareIsActive() throws Exception {
+        String token = register("Mia", "mia-" + UUID.randomUUID().toString().substring(0, 8) + "@example.com");
+        String wsId = call(post("/api/workspaces"), token, "{\"name\":\"Mock WS\"}", 201).get("id").asText();
+        String colId = call(post("/api/workspaces/" + wsId + "/collections"), token, "{\"name\":\"Shop\"}", 201)
+                .get("id").asText();
+        String userId = call(post("/api/collections/" + colId + "/requests"), token,
+                "{\"name\":\"Get user\",\"method\":\"GET\",\"url\":\"{{baseUrl}}/users/:id?x=1\"}", 201).get("id").asText();
+        call(put("/api/requests/" + userId), token, "{\"examples\":["
+                + "{\"id\":\"e1\",\"name\":\"OK\",\"status\":200,\"body\":\"{\\\"id\\\":1}\",\"createdAt\":\"2026-01-01T00:00:00Z\"},"
+                + "{\"id\":\"e2\",\"name\":\"Missing\",\"status\":404,\"body\":\"<b>nope</b>\",\"contentType\":\"text/html\",\"createdAt\":\"2026-01-01T00:00:00Z\"}]}", 200);
+        // A more specific literal route wins over the :id one
+        String meId = call(post("/api/collections/" + colId + "/requests"), token,
+                "{\"name\":\"Me\",\"method\":\"GET\",\"url\":\"https://api.shop.test/users/me\"}", 201).get("id").asText();
+        call(put("/api/requests/" + meId), token, "{\"examples\":[{\"id\":\"e3\",\"name\":\"Me\",\"status\":200,\"body\":\"me\",\"createdAt\":\"2026-01-01T00:00:00Z\"}]}", 200);
+        call(post("/api/collections/" + colId + "/requests"), token,
+                "{\"name\":\"Create\",\"method\":\"POST\",\"url\":\"/users\"}", 201);
+
+        String share = call(post("/api/collections/" + colId + "/shares"), token, "{}", 201).get("token").asText();
+        String base = "/api/public/mock/" + share;
+
+        // Default example, JSON content type guessed, safety headers set
+        var ok = mvc.perform(get(base + "/users/42")).andExpect(status().isOk()).andReturn().getResponse();
+        assertThat(ok.getContentAsString()).isEqualTo("{\"id\":1}");
+        assertThat(ok.getContentType()).startsWith("application/json");
+        assertThat(ok.getHeader("Content-Security-Policy")).contains("sandbox");
+        // Pick an example by status or name
+        var missing = mvc.perform(get(base + "/users/42").header("X-Mock-Status", "404")).andExpect(status().isNotFound()).andReturn().getResponse();
+        assertThat(missing.getContentAsString()).isEqualTo("<b>nope</b>");
+        mvc.perform(get(base + "/users/42").header("X-Mock-Example", "missing")).andExpect(status().isNotFound());
+        assertThat(mvc.perform(get(base + "/users/me")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).isEqualTo("me");
+        // No CSRF header needed (any client may call it); no examples → 501; unknown route → 404
+        mvc.perform(post(base + "/users")).andExpect(status().is(501));
+        mvc.perform(delete(base + "/users/42")).andExpect(status().isNotFound());
+        mvc.perform(get(base + "/nothing/here")).andExpect(status().isNotFound());
+        mvc.perform(get("/api/public/mock/not-a-token/users/1")).andExpect(status().isNotFound());
+
+        // Turning the share off turns the mock off
+        String shareId = call(get("/api/collections/" + colId + "/shares"), token, null, 200).get(0).get("id").asText();
+        call(delete("/api/shares/" + shareId), token, null, 204);
+        mvc.perform(get(base + "/users/42")).andExpect(status().isNotFound());
     }
 
     private JsonNode call(MockHttpServletRequestBuilder builder, String token, String body, int expectedStatus)

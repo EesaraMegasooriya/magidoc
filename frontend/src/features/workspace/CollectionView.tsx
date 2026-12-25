@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import { BookOpen, CheckCircle2, Copy, ExternalLink, Link2, Loader2, Play, Plus, Save, Trash2, XCircle } from 'lucide-react';
+import { BookOpen, CheckCircle2, Copy, ExternalLink, Link2, Loader2, Play, Plus, Save, Server, Trash2, XCircle } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -101,6 +101,14 @@ function CollectionHeader({ detail }: { detail: CollectionDetail }) {
           {detail.requests.length} requests · {detail.folders.length} folders · updated {timeAgo(detail.collection.updatedAt)}
         </p>
       </div>
+      <Button
+        icon={<Play className="size-4" />}
+        onClick={() => openTab(wsId, { kind: 'runner', id: detail.collection.id, collectionId: detail.collection.id, title: `Run · ${detail.collection.name}` })}
+        aria-label="Run collection"
+        className="max-md:px-2.5"
+      >
+        <span className="max-md:hidden">Run</span>
+      </Button>
       <Button
         icon={<BookOpen className="size-4" />}
         onClick={() => openTab(wsId, { kind: 'docs', id: detail.collection.id, title: `Docs · ${detail.collection.name}` })}
@@ -310,6 +318,7 @@ function ShareSection({ detail }: { detail: CollectionDetail }) {
   const del = useDeleteShare(colId);
   const [expiry, setExpiry] = useState('');
   const linkFor = (token: string) => `${window.location.origin}/docs/${token}`;
+  const mockFor = (token: string) => `${window.location.origin}/api/public/mock/${token}`;
 
   return (
     <div>
@@ -369,6 +378,18 @@ function ShareSection({ detail }: { detail: CollectionDetail }) {
                   </>
                 )}
               </div>
+              <div className="mt-3 flex flex-wrap items-center gap-2" data-mock-url>
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted">
+                  <Server className="size-3.5" /> Mock server
+                </span>
+                <code className={clsx('min-w-0 flex-1 truncate rounded-md bg-panel-2 px-2 py-1 font-mono text-[11.5px] text-fg', !s.active && 'opacity-50')} title={mockFor(s.token)}>
+                  {mockFor(s.token)}
+                </code>
+                <CopyButton text={mockFor(s.token)} label="Copy" />
+              </div>
+              <p className="mt-1 text-[11.5px] text-faint">
+                Add a request’s path to it (e.g. <code>…/users/1</code>) to get that request’s saved example — handy while the real API isn’t ready. Pick one with the <code>X-Mock-Status</code> or <code>X-Mock-Example</code> header.
+              </p>
               <p className="mt-2 flex flex-wrap gap-x-4 text-xs text-faint">
                 <span className={s.active ? 'text-success' : 'text-warning'}>{s.active ? '● Live' : s.enabled ? '● Expired' : '● Disabled'}</span>
                 <span>{s.viewCount} views</span>

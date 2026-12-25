@@ -1,6 +1,8 @@
 /* Export part of a collection (a folder, a request, or a multi-selection) as a complete MagiDoc file. */
 import type { ApiRequest, CollectionDetail, CollectionPage, ExportCollection, ExportItem, Folder } from '../types';
+import toast from 'react-hot-toast';
 import { toPostman } from './interchange';
+import { toOpenApi } from './openapi';
 import { buildTree, pagesInFolder, type TreeNode } from './tree';
 import { downloadJson, slug } from './utils';
 
@@ -93,10 +95,27 @@ export function downloadPart(
   detail: CollectionDetail,
   pick: { folderIds?: string[]; requestIds?: string[]; pageIds?: string[] },
   label: string,
-  format: 'magidoc' | 'postman',
+  format: ExportFormat,
 ) {
   const data = exportSubset(detail, pick, `${detail.collection.name} – ${label}`);
   const base = `${slug(detail.collection.name)}-${slug(label)}`;
-  if (format === 'postman') downloadJson(`${base}.postman_collection.json`, toPostman(data));
-  else downloadJson(`${base}.magidoc.json`, data);
+  downloadCollection(data, base, format);
+}
+
+export type ExportFormat = 'magidoc' | 'postman' | 'openapi';
+
+/** Saves a collection file in the chosen format. OpenAPI can't hold two operations on one method + path: those are reported. */
+export function downloadCollection(data: ExportCollection, base: string, format: ExportFormat) {
+  if (format === 'postman') return downloadJson(`${base}.postman_collection.json`, toPostman(data));
+  if (format === 'magidoc') return downloadJson(`${base}.magidoc.json`, data);
+  const { doc, skipped, operations } = toOpenApi(data);
+  if (!operations) {
+    toast.error('Nothing to export: there are no requests here.');
+    return;
+  }
+  downloadJson(`${base}.openapi.json`, doc);
+  if (skipped.length) {
+    const names = skipped.slice(0, 3).join(', ') + (skipped.length > 3 ? ` and ${skipped.length - 3} more` : '');
+    toast(`OpenAPI allows one request per method and path, so ${skipped.length === 1 ? 'this one was' : 'these were'} left out: ${names}`, { duration: 8000 });
+  }
 }

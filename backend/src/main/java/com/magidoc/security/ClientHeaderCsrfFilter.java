@@ -26,7 +26,8 @@ public class ClientHeaderCsrfFilter extends OncePerRequestFilter {
     protected void doFilterInternal(@NonNull HttpServletRequest request, @NonNull HttpServletResponse response,
                                     @NonNull FilterChain chain) throws ServletException, IOException {
         boolean unsafe = !SAFE_METHODS.contains(request.getMethod());
-        boolean api = request.getRequestURI().startsWith("/api/");
+        // The mock server is read-only and never uses the session cookie, so any client may call it with any method.
+        boolean api = request.getRequestURI().startsWith("/api/") && !request.getRequestURI().startsWith("/api/public/mock/");
         boolean explicitAuth = request.getHeader(HttpHeaders.AUTHORIZATION) != null;
         if (unsafe && api && !explicitAuth && request.getHeader(HEADER) == null) {
             response.setStatus(HttpServletResponse.SC_FORBIDDEN);

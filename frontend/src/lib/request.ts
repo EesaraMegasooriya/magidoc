@@ -1,5 +1,6 @@
 import type { ApiRequest, AuthConfig, KeyValue, RequestBody, RequestDraft } from '../types';
 import { emptyKv, normalizeKv, uid } from './utils';
+import { EMPTY_TESTS, normalizeTests } from './tests';
 import { resolve, type VarMap } from './variables';
 
 export const DEFAULT_BODY: RequestBody = { mode: 'none', raw: '', fields: [] };
@@ -14,6 +15,7 @@ export function toDraft(r: ApiRequest): RequestDraft {
     queryParams: r.queryParams,
     body: r.body,
     auth: r.auth,
+    tests: r.tests,
   };
 }
 
@@ -27,7 +29,13 @@ export function newDraft(): RequestDraft {
     queryParams: [],
     body: { ...DEFAULT_BODY },
     auth: { type: 'inherit' },
+    tests: EMPTY_TESTS,
   };
+}
+
+/** Drafts saved in the browser before tests existed have no tests field. */
+export function normalizeDraft(d: RequestDraft): RequestDraft {
+  return d.tests ? d : { ...d, tests: normalizeTests(undefined) };
 }
 
 export function normalizeRequest(r: ApiRequest): ApiRequest {
@@ -37,9 +45,10 @@ export function normalizeRequest(r: ApiRequest): ApiRequest {
     description: r.description ?? '',
     headers: normalizeKv(r.headers),
     queryParams: normalizeKv(r.queryParams),
-    body: { mode: body.mode ?? 'none', raw: body.raw ?? '', fields: normalizeKv(body.fields) },
+    body: { mode: body.mode ?? 'none', raw: body.raw ?? '', fields: normalizeKv(body.fields), ...(typeof body.variables === 'string' ? { variables: body.variables } : {}) },
     auth: (r.auth && typeof r.auth === 'object' ? r.auth : { type: 'inherit' }) as AuthConfig,
     examples: Array.isArray(r.examples) ? r.examples : [],
+    tests: normalizeTests(r.tests),
   };
 }
 
@@ -120,9 +129,24 @@ const CONTENT_TYPES: Partial<Record<RequestBody['mode'], string>> = {
   xml: 'application/xml',
   html: 'text/html',
   urlencoded: 'application/x-www-form-urlencoded',
+  graphql: 'application/json',
 };
 
-function utf8Base64(s: string) {
+/** GraphQL over HTTP: {"query": …, "variables": {…}}. Variables that aren't valid JSON are sent as text so the server explains. */
+export function graphqlBody(query: string, variables: string | undefined): string {
+  const v = (variables ?? '').trim();
+  let parsed: unknown;
+  if (v) {
+    try {
+      parsed = JSON.parse(v);
+    } catch {
+      parsed = v;
+    }
+  }
+  return JSON.stringify(parsed === undefined ? { query } : { query, variables: parsed });
+}
+
+export function utf8Base64(s: string) {
   return btoa(String.fromCharCode(...new TextEncoder().encode(s)));
 }
 
@@ -130,7 +154,8 @@ export function effectiveAuth(draft: RequestDraft, collectionAuth: AuthConfig | 
   return draft.auth.type === 'inherit' ? (collectionAuth ?? { type: 'none' }) : draft.auth;
 }
 
-export function buildRequest(draft: RequestDraft, collectionAuth: AuthConfig | undefined, scope: VarMap): BuiltRequest {
+/** `oauthToken`: the token to send for OAuth 2.0 auth (tokens live outside the request; see lib/oauth). */
+export function buildRequest(draft: RequestDraft, collectionAuth: AuthConfig | undefined, scope: VarMap, oauthToken?: { accessToken: string; tokenType: string }): BuiltRequest {
   const r = (s: string | undefined) => resolve(s ?? '', scope);
   let url = r(draft.url).trim();
   const headers = draft.headers
@@ -141,6 +166,8 @@ export function buildRequest(draft: RequestDraft, collectionAuth: AuthConfig | u
   const auth = effectiveAuth(draft, collectionAuth);
   if (auth.type === 'bearer' && auth.token) {
     if (!hasHeader('authorization')) headers.push({ key: 'Authorization', value: `Bearer ${r(auth.token)}` });
+  } else if (auth.type === 'oauth2' && oauthToken) {
+    if (!hasHeader('authorization')) headers.push({ key: 'Authorization', value: `${oauthToken.tokenType} ${oauthToken.accessToken}` });
   } else if (auth.type === 'basic' && (auth.username || auth.password)) {
     if (!hasHeader('authorization'))
       headers.push({ key: 'Authorization', value: `Basic ${utf8Base64(`${r(auth.username)}:${r(auth.password)}`)}` });
@@ -167,6 +194,8 @@ export function buildRequest(draft: RequestDraft, collectionAuth: AuthConfig | u
         .map((f) => `${encodeURIComponent(r(f.key))}=${encodeURIComponent(r(f.value))}`)
         .join('&');
       body = { mode: 'raw', raw };
+    } else if (mode === 'graphql') {
+      body = { mode: 'raw', raw: graphqlBody(r(draft.body.raw), r(draft.body.variables)) };
     } else if (mode !== 'none') {
       body = { mode: 'raw', raw: r(draft.body.raw) };
     }

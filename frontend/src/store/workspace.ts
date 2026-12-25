@@ -1,8 +1,9 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import type { TestRun } from '../lib/tests';
 import type { ExecuteResponse, RequestDraft } from '../types';
 
-export type TabKind = 'request' | 'scratch' | 'collection' | 'environment' | 'settings' | 'docs' | 'websocket' | 'snippet' | 'page';
+export type TabKind = 'request' | 'scratch' | 'collection' | 'environment' | 'settings' | 'docs' | 'websocket' | 'snippet' | 'page' | 'runner';
 
 export interface Tab {
   key: string;
@@ -21,6 +22,10 @@ export interface WsState {
 export interface ResponseState {
   loading: boolean;
   response?: ExecuteResponse;
+  /** Results of the request's checks and saved values for this response. */
+  tests?: TestRun;
+  /** The response before this one (for "Changes"); errors are never kept as the previous response. */
+  previous?: ExecuteResponse;
 }
 
 const EMPTY_WS: WsState = { tabs: [], active: null, envId: null };

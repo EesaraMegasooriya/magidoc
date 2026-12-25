@@ -32,7 +32,7 @@ public final class CollectionDtos {
     public record RequestDto(UUID id, UUID collectionId, UUID folderId, String name, String method, String url,
                              String description, JsonNode headers, JsonNode queryParams, JsonNode body,
                              JsonNode auth, JsonNode examples, int sortOrder, Instant updatedAt,
-                             IntegrationStatus integrationStatus) {
+                             IntegrationStatus integrationStatus, JsonNode tests) {
     }
 
     public record CollectionDetail(CollectionDto collection, List<FolderDto> folders, List<RequestDto> requests,
@@ -70,12 +70,13 @@ public final class CollectionDtos {
 
     public record CreateApiRequest(@NotBlank @Size(max = 200) String name, UUID folderId, String method,
                                    @Size(max = 4000) String url, String description, JsonNode headers,
-                                   JsonNode queryParams, JsonNode body, JsonNode auth) {
+                                   JsonNode queryParams, JsonNode body, JsonNode auth, JsonNode tests) {
     }
 
     public record UpdateApiRequest(@Size(min = 1, max = 200) String name, String method,
                                    @Size(max = 4000) String url, String description, JsonNode headers,
-                                   JsonNode queryParams, JsonNode body, JsonNode auth, JsonNode examples) {
+                                   JsonNode queryParams, JsonNode body, JsonNode auth, JsonNode examples,
+                                   JsonNode tests) {
     }
 
     public record MoveApiRequest(UUID folderId, Integer sortOrder) {
@@ -145,6 +146,7 @@ public final class CollectionDtos {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ExportItem(String type, String name, String description, String method, String url,
                              JsonNode headers, JsonNode queryParams, JsonNode body, JsonNode auth,
-                             JsonNode examples, List<ExportItem> items, String integrationStatus, String content) {
+                             JsonNode examples, List<ExportItem> items, String integrationStatus, String content,
+                             JsonNode tests) {
     }
 }

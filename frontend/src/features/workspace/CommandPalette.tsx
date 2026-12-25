@@ -1,6 +1,6 @@
 import { useQueries } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { BookOpen, Box, Code2, CornerDownLeft, FilePlus2, FileText, Layers, Plug, Search, Settings, Upload } from 'lucide-react';
+import { BookOpen, Box, Code2, CornerDownLeft, FilePlus2, FileText, Layers, Play, Plug, Search, Settings, Upload } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../../lib/api';
@@ -20,6 +20,25 @@ interface Item {
   icon: ReactNode;
   keywords: string;
   run: () => void;
+  /** Full text searched for documents; a snippet around the match is shown. */
+  text?: string;
+}
+
+/** A short piece of `text` around the first match of `q` (one line, ~90 chars). */
+export function excerpt(text: string, q: string): string | undefined {
+  const flat = text.replace(/\s+/g, ' ');
+  const i = flat.toLowerCase().indexOf(q.toLowerCase());
+  if (i < 0) return undefined;
+  const start = Math.max(0, i - 30);
+  const end = Math.min(flat.length, i + q.length + 60);
+  let piece = flat.slice(start, end);
+  // Whole words only at the cut edges
+  if (start > 0) piece = piece.slice(Math.max(0, Math.min(piece.indexOf(' ') + 1, i - start)));
+  if (end < flat.length) {
+    const cut = piece.lastIndexOf(' ');
+    if (cut > i - start + q.length) piece = piece.slice(0, cut);
+  }
+  return `${start > 0 ? '…' : ''}${piece.trim()}${end < flat.length ? '…' : ''}`;
 }
 
 /** ⌘K / Ctrl+K quick switcher for requests, collections, environments and actions. */
@@ -49,7 +68,7 @@ export function CommandPalette({ open, onClose, onImport }: { open: boolean; onC
     const out: Item[] = [
       { id: 'a-new', group: 'Actions', label: 'New request', icon: <FilePlus2 />, keywords: 'new request create', run: () => newScratch() },
       ...(canEdit ? [{ id: 'a-import', group: 'Actions', label: 'Import collection or cURL', icon: <Upload />, keywords: 'import postman openapi swagger curl', run: onImport }] : []),
-      { id: 'a-settings', group: 'Actions', label: 'Workspace settings & members', icon: <Settings />, keywords: 'settings members invite team', run: () => openTab(wsId, { kind: 'settings', id: 'settings', title: 'Settings' }) },
+      { id: 'a-settings', group: 'Actions', label: 'Workspace settings & members', icon: <Settings />, keywords: 'settings members invite team activity log audit recent changes history', run: () => openTab(wsId, { kind: 'settings', id: 'settings', title: 'Settings' }) },
     ];
     for (const d of details) {
       const detail = d.data;
@@ -61,13 +80,30 @@ export function CommandPalette({ open, onClose, onImport }: { open: boolean; onC
           label: r.name,
           sub: `${detail.collection.name} · ${r.url}`,
           icon: <MethodText method={r.method} className="w-9 text-left" />,
-          keywords: `${r.name} ${r.url} ${r.method} ${detail.collection.name}`.toLowerCase(),
+          keywords: `${r.name} ${r.url} ${r.method} ${detail.collection.name} ${r.description ?? ''}`.toLowerCase(),
           run: () => openTab(wsId, { kind: 'request', id: r.id, collectionId: r.collectionId, title: r.name }),
+        });
+      }
+    }
+    for (const d of details) {
+      const detail = d.data;
+      if (!detail) continue;
+      for (const pg of detail.pages ?? []) {
+        out.push({
+          id: `p-${pg.id}`,
+          group: 'Documents',
+          label: pg.name,
+          sub: detail.collection.name,
+          icon: <FileText />,
+          keywords: `document doc ${pg.name} ${detail.collection.name} ${pg.content}`.toLowerCase(),
+          text: pg.content,
+          run: () => openTab(wsId, { kind: 'page', id: pg.id, collectionId: pg.collectionId, title: pg.name }),
         });
       }
     }
     for (const c of collections ?? []) {
       out.push({ id: `c-${c.id}`, group: 'Collections', label: c.name, sub: `${c.requestCount} requests`, icon: <Box />, keywords: c.name.toLowerCase(), run: () => openTab(wsId, { kind: 'collection', id: c.id, title: c.name }) });
+      out.push({ id: `r-${c.id}`, group: 'Run', label: `Run ${c.name}`, sub: `${c.requestCount} requests`, icon: <Play />, keywords: `run runner test collection ${c.name}`.toLowerCase(), run: () => openTab(wsId, { kind: 'runner', id: c.id, collectionId: c.id, title: `Run · ${c.name}` }) });
       out.push({ id: `d-${c.id}`, group: 'Documentation', label: `${c.name} docs`, icon: <BookOpen />, keywords: `docs documentation ${c.name}`.toLowerCase(), run: () => openTab(wsId, { kind: 'docs', id: c.id, title: `Docs · ${c.name}` }) });
     }
     for (const w of sockets ?? []) {
@@ -84,9 +120,9 @@ export function CommandPalette({ open, onClose, onImport }: { open: boolean; onC
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return items.filter((i) => i.group !== 'Requests' && i.group !== 'Documentation').concat(items.filter((i) => i.group === 'Requests').slice(0, 8));
+    if (!q) return items.filter((i) => i.group !== 'Requests' && i.group !== 'Documentation' && i.group !== 'Documents').concat(items.filter((i) => i.group === 'Requests').slice(0, 8));
     const terms = q.split(/\s+/);
-    const groupOrder = ['Requests', 'Collections', 'Text space', 'WebSockets', 'Environments', 'Documentation', 'Actions'];
+    const groupOrder = ['Requests', 'Documents', 'Collections', 'Text space', 'WebSockets', 'Environments', 'Documentation', 'Actions'];
     // Label matches outrank keyword-only matches; groups stay contiguous so headers render once.
     const score = (i: Item) => {
       const label = i.label.toLowerCase();
@@ -94,7 +130,8 @@ export function CommandPalette({ open, onClose, onImport }: { open: boolean; onC
     };
     const matched = items
       .filter((i) => terms.every((t) => i.keywords.includes(t) || i.label.toLowerCase().includes(t)))
-      .map((i) => ({ i, s: score(i) }));
+      // Documents found by their text show where the words are
+      .map((i) => ({ i: i.text && !i.label.toLowerCase().includes(q) ? { ...i, sub: excerpt(i.text, q) ?? excerpt(i.text, terms[0]) ?? i.sub } : i, s: score(i) }));
     const best = new Map<string, number>();
     for (const m of matched) best.set(m.i.group, Math.min(best.get(m.i.group) ?? 9, m.s));
     matched.sort(

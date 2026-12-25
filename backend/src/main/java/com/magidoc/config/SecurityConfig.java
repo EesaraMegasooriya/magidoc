@@ -120,7 +120,16 @@ public class SecurityConfig {
         config.setAllowedHeaders(List.of("*"));
         config.setAllowCredentials(true);
         config.setMaxAge(3600L);
+        // Mock server: callable from any origin (e.g. the user's own app in development), never with cookies.
+        CorsConfiguration mock = new CorsConfiguration();
+        mock.addAllowedOriginPattern("*");
+        mock.addAllowedMethod("*");
+        mock.addAllowedHeader("*");
+        mock.setAllowCredentials(false);
+        mock.setMaxAge(3600L);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        // First match wins, so the mock rule must come before the general /api/** rule.
+        source.registerCorsConfiguration("/api/public/mock/**", mock);
         source.registerCorsConfiguration("/api/**", config);
         return source;
     }

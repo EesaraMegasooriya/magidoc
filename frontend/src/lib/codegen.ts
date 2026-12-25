@@ -29,7 +29,7 @@ function prettyJsonIfPossible(s: string): string {
 export function generateSnippet(lang: SnippetLang, req: BuiltRequest): string {
   const url = req.url || 'https://example.com';
   const raw = bodyString(req);
-  const isJson = req.bodyMode === 'json';
+  const isJson = req.bodyMode === 'json' || req.bodyMode === 'graphql';
   const fields = req.body.mode === 'form-data' ? (req.body.fields ?? []) : [];
 
   switch (lang) {

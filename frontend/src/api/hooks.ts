@@ -59,6 +59,7 @@ export const keys = {
   snippets: (wsId: string) => ['snippets', wsId] as const,
   snippet: (id: string) => ['snippet', id] as const,
   restorePoints: (colId: string) => ['restore-points', colId] as const,
+  comments: (target: CommentTarget, id: string) => ['comments', target, id] as const,
 };
 
 const normalizeCollection = (c: Collection): Collection => ({
@@ -788,6 +789,31 @@ export const useUpdateShare = (colId: string) =>
 
 export const useDeleteShare = (colId: string) =>
   useApiMutation((id: string) => api.delete(`/shares/${id}`), { invalidate: () => [keys.shares(colId)], success: 'Link revoked' });
+
+// ---------- Comments ----------
+
+export type CommentTarget = 'requests' | 'pages';
+
+export interface Comment {
+  id: string;
+  body: string;
+  authorId: string | null;
+  authorName: string;
+  authorAvatarColor: string | null;
+  authorAvatar: string | null;
+  createdAt: string;
+}
+
+export const useComments = (target: CommentTarget, id: string | undefined) =>
+  useQuery({ queryKey: keys.comments(target, id ?? ''), queryFn: () => get<Comment[]>(`/${target}/${id}/comments`), enabled: !!id });
+
+export const useAddComment = (wsId: string, target: CommentTarget, id: string) =>
+  useApiMutation((body: string) => api.post<Comment>(`/${target}/${id}/comments`, { body }).then((r) => r.data), {
+    invalidate: () => [keys.comments(target, id), keys.activity(wsId)],
+  });
+
+export const useDeleteComment = (target: CommentTarget, id: string) =>
+  useApiMutation((commentId: string) => api.delete(`/comments/${commentId}`), { invalidate: () => [keys.comments(target, id)], success: 'Comment deleted' });
 
 export const usePublicDocs = (token: string) =>
   useQuery({

@@ -16,6 +16,7 @@ const AUTH_LABEL: Record<string, string> = {
   bearer: 'Bearer token',
   basic: 'Basic auth',
   apikey: 'API key',
+  oauth2: 'OAuth 2.0',
 };
 
 export function DocsView({ detail, workspaceName }: { detail: CollectionDetail; workspaceName?: string }) {
@@ -270,8 +271,13 @@ function Endpoint({ request: r, detail, scope, lang }: { request: ApiRequest; de
             </DocSection>
           )}
           {r.body.mode !== 'none' && (
-            <DocSection title={`Request body · ${r.body.mode}`}>
-              {r.body.mode === 'form-data' || r.body.mode === 'urlencoded' ? (
+            <DocSection title={`Request body · ${r.body.mode === 'graphql' ? 'GraphQL' : r.body.mode}`}>
+              {r.body.mode === 'graphql' ? (
+                <div className="space-y-2">
+                  <CodeView code={r.body.raw} language="text" lineNumbers={false} className="max-h-96" />
+                  {!!r.body.variables?.trim() && <CodeView code={tryPrettyJson(r.body.variables) ?? r.body.variables} language="json" lineNumbers={false} className="max-h-60" />}
+                </div>
+              ) : r.body.mode === 'form-data' || r.body.mode === 'urlencoded' ? (
                 <ParamTable rows={bodyFields} />
               ) : (
                 <CodeView code={tryPrettyJson(r.body.raw) ?? r.body.raw} language={r.body.mode === 'json' ? 'json' : 'text'} lineNumbers={false} className="max-h-96" />

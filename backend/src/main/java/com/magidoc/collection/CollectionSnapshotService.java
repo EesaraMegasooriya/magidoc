@@ -37,7 +37,7 @@ public class CollectionSnapshotService {
 
     /** Restore points kept per collection; older ones are removed automatically. */
     static final int KEEP = 25;
-    private static final int DATA_VERSION = 2; // 2: documents (pages) included
+    private static final int DATA_VERSION = 3; // 2: documents (pages) included; 3: request tests included
 
     private final CollectionSnapshotRepository snapshots;
     private final ApiCollectionRepository collections;
@@ -64,7 +64,7 @@ public class CollectionSnapshotService {
 
     record RequestSnap(UUID id, UUID folderId, String name, String method, String url, String description,
                        String headers, String queryParams, String body, String auth, String examples, int sortOrder,
-                       String integrationStatus) {
+                       String integrationStatus, String tests) {
     }
 
     /** Saves the collection's current state. Call inside the changing transaction, before changing anything. */
@@ -81,7 +81,9 @@ public class CollectionSnapshotService {
                         f.getSortOrder())).toList(),
                 rs.stream().map(r -> new RequestSnap(r.getId(), r.getFolderId(), r.getName(), r.getMethod(), r.getUrl(),
                         r.getDescription(), r.getHeaders(), r.getQueryParams(), r.getBody(), r.getAuth(), r.getExamples(),
-                        r.getSortOrder(), r.getIntegrationStatus() == null ? null : r.getIntegrationStatus().name())).toList(),
+                        r.getSortOrder(), r.getIntegrationStatus() == null ? null : r.getIntegrationStatus().name(),
+                        // "" (not null) when the request has no tests, so null can only mean "restore point from before tests existed".
+                        r.getTests() == null ? "" : r.getTests())).toList(),
                 pages.findByCollectionIdOrderBySortOrderAscCreatedAtAsc(c.getId()).stream().map(p -> new PageSnap(p.getId(),
                         p.getFolderId(), p.getName(), p.getContent(), p.getSortOrder())).toList());
 
@@ -187,15 +189,17 @@ public class CollectionSnapshotService {
             if (currentRequests.contains(r.id())) {
                 jdbc.update("UPDATE api_requests SET folder_id = ?, name = ?, method = ?, url = ?, description = ?, headers = ?, "
                                 + "query_params = ?, body = ?, auth = ?, examples = ?, sort_order = ?, integration_status = ?, "
-                                + "updated_at = ? WHERE id = ?",
+                                + "tests = CASE WHEN ? THEN tests ELSE ? END, updated_at = ? WHERE id = ?",
                         r.folderId(), r.name(), r.method(), r.url(), r.description(), r.headers(), r.queryParams(), r.body(),
-                        r.auth(), r.examples(), r.sortOrder(), r.integrationStatus(), now, r.id());
+                        r.auth(), r.examples(), r.sortOrder(), r.integrationStatus(),
+                        r.tests() == null, emptyToNull(r.tests()), now, r.id());
             } else {
                 jdbc.update("INSERT INTO api_requests (id, collection_id, folder_id, name, method, url, description, headers, "
-                                + "query_params, body, auth, examples, sort_order, integration_status, created_at, updated_at) "
-                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                + "query_params, body, auth, examples, sort_order, integration_status, tests, created_at, updated_at) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         r.id(), collectionId, r.folderId(), r.name(), r.method(), r.url(), r.description(), r.headers(),
-                        r.queryParams(), r.body(), r.auth(), r.examples(), r.sortOrder(), r.integrationStatus(), now, now);
+                        r.queryParams(), r.body(), r.auth(), r.examples(), r.sortOrder(), r.integrationStatus(),
+                        emptyToNull(r.tests()), now, now);
             }
         }
         for (UUID id : currentRequests) {
@@ -241,5 +245,9 @@ public class CollectionSnapshotService {
         User by = s.getCreatedBy() == null ? null : people.get(s.getCreatedBy());
         return new SnapshotSummary(s.getId(), s.getLabel(), s.isAutomatic(), s.getFolderCount(), s.getRequestCount(),
                 by == null ? null : by.getName(), s.getCreatedAt());
+    }
+
+    private static String emptyToNull(String s) {
+        return s == null || s.isEmpty() ? null : s;
     }
 }

@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import { AppWindow, BookOpen, Box, ChevronDown, FileText, Globe2, Layers, NotebookPen, Plug, Plus, Settings, X } from 'lucide-react';
+import { AppWindow, BookOpen, Box, ChevronDown, FileText, Globe2, Layers, NotebookPen, Play, Plug, Plus, Settings, X } from 'lucide-react';
 import { useState } from 'react';
 import { Button, ContextMenu, Menu, Modal, type MenuItem } from '../../components/ui';
 import { useIsMobile } from '../../lib/useIsMobile';
@@ -17,6 +17,7 @@ import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { keys, normalizeDetail } from '../../api/hooks';
 import { api } from '../../lib/api';
 import type { CollectionDetail, Snippet, WebSocketConnection } from '../../types';
+import { useCollectionRuns } from './collectionRun';
 import { useWs } from './context';
 import { AgentIndicator } from './LocalAgent';
 
@@ -108,6 +109,10 @@ export function TabBar() {
     if (t.kind === 'snippet') clearSnippetDraft(t.id);
     if (t.kind === 'page') clearPageDraft(t.id);
     if (t.kind === 'request' || t.kind === 'scratch') clearRequestDraft(t.id);
+    if (t.kind === 'runner') {
+      useCollectionRuns.getState().stop(t.id); // closing the tab stops its run
+      useCollectionRuns.getState().clear(t.id);
+    }
   };
 
   /** Closes several tabs at once, asking once if any of them has unsaved changes. */
@@ -169,6 +174,8 @@ export function TabBar() {
         return <NotebookPen className="size-3.5 text-warning" />;
       case 'page':
         return <FileText className="size-3.5 text-info" />;
+      case 'runner':
+        return <Play className="size-3.5 text-success" />;
       case 'websocket':
         return (
           <span className="relative">

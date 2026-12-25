@@ -60,6 +60,21 @@ function pmAuth(a: Json | undefined): AuthConfig | undefined {
         value: String(pmGet(a.apikey, 'value') ?? ''),
         in: pmGet(a.apikey, 'in') === 'query' ? 'query' : 'header',
       };
+    case 'oauth2': {
+      const g = (k: string) => String(pmGet(a.oauth2, k) ?? '');
+      return {
+        type: 'oauth2',
+        grantType: g('grant_type') === 'password_credentials' ? 'password' : 'client_credentials',
+        tokenUrl: g('accessTokenUrl'),
+        clientId: g('clientId'),
+        clientSecret: g('clientSecret'),
+        scope: g('scope'),
+        audience: g('audience'),
+        username: g('username'),
+        password: g('password'),
+        clientAuth: g('client_authentication') === 'body' ? 'body' : 'header',
+      };
+    }
     default:
       return { type: 'none' };
   }
@@ -85,7 +100,7 @@ function pmItem(it: Json): ExportItem {
   const r: Json = typeof it.request === 'string' ? { url: it.request, method: 'GET' } : (it.request ?? {});
   const url = typeof r.url === 'string' ? r.url : (r.url?.raw ?? '');
   const query = pmKv(typeof r.url === 'object' ? r.url?.query : []);
-  let body: { mode: BodyMode; raw: string; fields: KeyValue[] } = { mode: 'none', raw: '', fields: [] };
+  let body: { mode: BodyMode; raw: string; fields: KeyValue[]; variables?: string } = { mode: 'none', raw: '', fields: [] };
   if (r.body?.mode === 'raw') {
     const lang = r.body?.options?.raw?.language;
     const mode: BodyMode = lang === 'json' || lang === 'xml' || lang === 'html' ? lang : looksJson(r.body.raw) ? 'json' : 'text';
@@ -95,7 +110,9 @@ function pmItem(it: Json): ExportItem {
   } else if (r.body?.mode === 'formdata') {
     body = { mode: 'form-data', raw: '', fields: pmKv(r.body.formdata) };
   } else if (r.body?.mode === 'graphql') {
-    body = { mode: 'json', raw: JSON.stringify(r.body.graphql ?? {}, null, 2), fields: [] };
+    const gql = (r.body.graphql ?? {}) as Json;
+    const vars = gql.variables;
+    body = { mode: 'graphql', raw: String(gql.query ?? ''), fields: [], variables: typeof vars === 'string' ? vars : vars ? JSON.stringify(vars, null, 2) : '' };
   }
   const examples = Array.isArray(it.response)
     ? it.response.map((ex: Json) => ({
@@ -162,6 +179,22 @@ function toPmAuth(a: AuthConfig | undefined): Json | undefined {
           { key: 'in', value: a.in ?? 'header', type: 'string' },
         ],
       };
+    case 'oauth2': {
+      const kv = (key: string, value: string | undefined) => ({ key, value: value ?? '', type: 'string' });
+      return {
+        type: 'oauth2',
+        oauth2: [
+          kv('grant_type', a.grantType === 'password' ? 'password_credentials' : 'client_credentials'),
+          kv('accessTokenUrl', a.tokenUrl),
+          kv('clientId', a.clientId),
+          kv('clientSecret', a.clientSecret),
+          kv('scope', a.scope),
+          kv('audience', a.audience),
+          ...(a.grantType === 'password' ? [kv('username', a.username), kv('password', a.password)] : []),
+          kv('client_authentication', a.clientAuth ?? 'header'),
+        ],
+      };
+    }
   }
 }
 
@@ -178,10 +211,11 @@ const notPage = (it: ExportItem) => it.type !== 'page';
 
 function toPmItem(it: ExportItem): Json {
   if (it.type === 'folder') return { name: it.name, description: it.description ?? '', item: (it.items ?? []).filter(notPage).map(toPmItem) };
-  const body = (it.body ?? { mode: 'none' }) as { mode: BodyMode; raw?: string; fields?: unknown };
+  const body = (it.body ?? { mode: 'none' }) as { mode: BodyMode; raw?: string; fields?: unknown; variables?: string };
   let pmBody: Json | undefined;
   if (body.mode === 'urlencoded') pmBody = { mode: 'urlencoded', urlencoded: toPmKv(body.fields) };
   else if (body.mode === 'form-data') pmBody = { mode: 'formdata', formdata: toPmKv(body.fields).map((f) => ({ ...f, type: 'text' })) };
+  else if (body.mode === 'graphql') pmBody = { mode: 'graphql', graphql: { query: body.raw ?? '', variables: body.variables ?? '' } };
   else if (body.mode !== 'none') pmBody = { mode: 'raw', raw: body.raw ?? '', options: { raw: { language: body.mode } } };
   return {
     name: it.name,

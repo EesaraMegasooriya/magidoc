@@ -9,6 +9,7 @@ import type { BodyMode, RequestBody } from '../../types';
 const MODES: { value: BodyMode; label: string }[] = [
   { value: 'none', label: 'none' },
   { value: 'json', label: 'JSON' },
+  { value: 'graphql', label: 'GraphQL' },
   { value: 'text', label: 'Text' },
   { value: 'xml', label: 'XML' },
   { value: 'html', label: 'HTML' },
@@ -58,6 +59,17 @@ export function CodeTextarea({
 }
 
 export function BodyEditor({ body, onChange, readOnly, disabledReason, scope }: { body: RequestBody; onChange: (b: RequestBody) => void; readOnly?: boolean; disabledReason?: string; scope?: VarMap }) {
+  const variablesError = useMemo(() => {
+    if (body.mode !== 'graphql' || !body.variables?.trim()) return null;
+    const probe = body.variables.replace(/"?\{\{[^}]+\}\}"?/g, '"__var__"');
+    try {
+      const v = JSON.parse(probe);
+      return v && typeof v === 'object' && !Array.isArray(v) ? null : 'Variables must be a JSON object, like {"id": 1}';
+    } catch (e) {
+      return e instanceof Error ? e.message : 'Invalid JSON';
+    }
+  }, [body.mode, body.variables]);
+
   const jsonError = useMemo(() => {
     if (body.mode !== 'json' || !body.raw.trim()) return null;
     // Allow {{variables}} inside JSON by substituting a placeholder before validating.
@@ -103,6 +115,34 @@ export function BodyEditor({ body, onChange, readOnly, disabledReason, scope }: 
       {body.mode === 'none' && <p className="py-8 text-center text-sm text-faint">This request does not have a body.</p>}
       {(body.mode === 'urlencoded' || body.mode === 'form-data') && (
         <KeyValueEditor rows={body.fields} readOnly={readOnly} scope={scope} onChange={(fields) => onChange({ ...body, fields })} />
+      )}
+      {body.mode === 'graphql' && (
+        <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[1fr_minmax(0,0.6fr)]" data-graphql>
+          <div className="flex min-h-0 flex-col gap-1.5">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-faint">Query</p>
+            <CodeTextarea
+              aria-label="GraphQL query"
+              value={body.raw}
+              readOnly={readOnly}
+              onChange={(raw) => onChange({ ...body, raw })}
+              placeholder={'query User($id: ID!) {\n  user(id: $id) {\n    id\n    name\n  }\n}'}
+              className="min-h-48 flex-1"
+            />
+          </div>
+          <div className="flex min-h-0 flex-col gap-1.5">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-faint">Variables (JSON)</p>
+            <CodeTextarea
+              aria-label="GraphQL variables"
+              value={body.variables ?? ''}
+              readOnly={readOnly}
+              onChange={(variables) => onChange({ ...body, variables })}
+              placeholder={'{\n  "id": "{{userId}}"\n}'}
+              className="min-h-32 flex-1"
+            />
+            {variablesError && <p className="font-mono text-xs text-danger">⚠ {variablesError}</p>}
+          </div>
+          <p className="text-[11.5px] text-faint lg:col-span-2">Sent as JSON <code className="font-mono">{'{"query", "variables"}'}</code> with Content-Type application/json. GraphQL requests are usually POST.</p>
+        </div>
       )}
       {['json', 'text', 'xml', 'html'].includes(body.mode) && (
         <>
